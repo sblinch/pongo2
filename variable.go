@@ -464,6 +464,9 @@ func (vr *variableResolver) resolveDictDefinition(ctx *ExecutionContext) (*Value
 func (vr *variableResolver) lookupInitialValue(ctx *ExecutionContext) (current reflect.Value, isSafe, isBuiltin bool) {
 	name := vr.parts[0].s
 	val, found := ctx.Private[name]
+	if !found && name == translatorFuncName && ctx.Translator != nil {
+		val, found, isBuiltin = builtinTranslate, true, true
+	}
 	if !found {
 		val, found = ctx.Public[name]
 	}
@@ -839,6 +842,16 @@ func (vr *variableResolver) handleFunctionCall(
 		switch fn := current.Interface().(type) {
 		case macroFunc:
 			return vr.callMacro(ctx, fn, part)
+		case func(*ExecutionContext, []functionCallArgument) (*Value, error):
+			// The builtin translation function (builtinTranslate).
+			if len(part.namedArgs) == 0 {
+				return valueResult(fn(ctx, part.callingArgs))
+			}
+		case TranslateFunc:
+			// A translation function "_" in the context translates like the builtin one.
+			if part == vr.parts[0] && part.s == translatorFuncName && len(part.namedArgs) == 0 {
+				return valueResult(ctx.translateCall(fn, part.callingArgs))
+			}
 		case func(...*Value) (*Value, error):
 			if len(part.namedArgs) == 0 {
 				return vr.callValueFunc(ctx, fn, part.callingArgs)

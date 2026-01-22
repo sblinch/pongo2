@@ -463,6 +463,128 @@ func estimateUnorderedList(size int, v reflect.Value, limit, depth int) int {
 	return size
 }
 
+// formatOutputBytes estimates the byte length of fmt.Sprintf(format, args...)
+// before allocation, for a format that checkFormat accepted and args from
+// stringformatArg. It counts the literal text and, for each verb, the larger
+// of its width and its argument's length: a string's length (cut to the
+// precision), or the precision for other values, whose own length is small.
+func formatOutputBytes(format string, args []any, limit int) int {
+	size, argNum := 0, 0
+	for i := 0; i < len(format) && size <= limit; {
+		if format[i] != '%' {
+			n := strings.IndexByte(format[i:], '%')
+			if n < 0 {
+				n = len(format) - i
+			}
+			size = saturatingAdd(size, n)
+			i += n
+			continue
+		}
+		var verb formatVerb
+		verb, i = scanFormatVerb(format, i+1, argNum, len(args))
+		switch {
+		case verb.verb == '%':
+			size = saturatingAdd(size, 1)
+		case verb.arg >= 0:
+			size = saturatingAdd(size, verb.outputBytes(args[verb.arg]))
+			argNum = verb.arg + 1
+		default:
+			// fmt writes a short error such as "%!s(MISSING)".
+		}
+	}
+	return size
+}
+
+// formatVerb is one verb specification of a format string.
+type formatVerb struct {
+	verb      rune
+	arg       int // index of the argument it prints, or -1 for none
+	width     int
+	precision int // -1 for none
+}
+
+// scanFormatVerb reads the verb specification that starts at format[i], after
+// its '%', by the rules of fmt.Printf without '*'. argNum is the index of the
+// next argument. It returns the verb and the index after it.
+func scanFormatVerb(format string, i, argNum, numArgs int) (formatVerb, int) {
+	verb := formatVerb{arg: -1, precision: -1}
+	for i < len(format) && strings.IndexByte("#0+- ", format[i]) >= 0 {
+		i++
+	}
+	// As in fmt, an argument index is good only directly before the verb.
+	argNum, i, indexed, good := scanFormatArgIndex(format, i, argNum, numArgs)
+	var present bool
+	verb.width, i, present = scanFormatNumber(format, i)
+	if indexed && present {
+		good = false
+	}
+	if i+1 < len(format) && format[i] == '.' {
+		if indexed {
+			good = false
+		}
+		var ok bool
+		argNum, i, indexed, ok = scanFormatArgIndex(format, i+1, argNum, numArgs)
+		good = good && ok
+		verb.precision, i, _ = scanFormatNumber(format, i)
+	}
+	if !indexed {
+		var ok bool
+		argNum, i, _, ok = scanFormatArgIndex(format, i, argNum, numArgs)
+		good = good && ok
+	}
+	if i >= len(format) {
+		return verb, i
+	}
+	r, n := utf8.DecodeRuneInString(format[i:])
+	verb.verb = r
+	if r != '%' && good && argNum < numArgs {
+		verb.arg = argNum
+	}
+	return verb, i + n
+}
+
+// scanFormatArgIndex reads an argument index ("[2]") at format[i], if there is
+// one. It returns the next argument, the index after it, whether there was an
+// index, and false for an index that fmt rejects.
+func scanFormatArgIndex(format string, i, argNum, numArgs int) (int, int, bool, bool) {
+	if i >= len(format) || format[i] != '[' {
+		return argNum, i, false, true
+	}
+	n, end, present := scanFormatNumber(format, i+1)
+	if end >= len(format) || format[end] != ']' {
+		return argNum, i + 1, false, false
+	}
+	if !present || n < 1 || n > numArgs {
+		return argNum, end + 1, true, false
+	}
+	return n - 1, end + 1, true, true
+}
+
+// scanFormatNumber reads the decimal number at format[i]. It returns the
+// number (it stops growing before it overflows), the index after it, and
+// whether there was one.
+func scanFormatNumber(format string, i int) (int, int, bool) {
+	n, start := 0, i
+	for ; i < len(format) && format[i] >= '0' && format[i] <= '9'; i++ {
+		if n <= (math.MaxInt-9)/10 {
+			n = n*10 + int(format[i]-'0')
+		}
+	}
+	return n, i, i > start
+}
+
+// outputBytes estimates the byte length of arg formatted by the verb.
+func (verb formatVerb) outputBytes(arg any) int {
+	n := verb.precision
+	if s, ok := arg.(string); ok {
+		n = len(s)
+		if verb.precision >= 0 {
+			n = min(n, verb.precision)
+		}
+	}
+	return max(verb.width, n)
+}
+
 // applyFilter applies the filter fn named name to in and param, keeping the
 // value it creates within the render's value size limit. canonical is the
 // name that the rules of the builtin filters use (see canonicalFilterName).

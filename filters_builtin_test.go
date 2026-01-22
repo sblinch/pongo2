@@ -2657,6 +2657,40 @@ func TestJoinOutputBytesCountsEscapedSeparator(t *testing.T) {
 	}
 }
 
+// TestFormatOutputBytes checks that the format size estimate follows fmt's
+// argument selection and never exceeds the length of the real result.
+func TestFormatOutputBytes(t *testing.T) {
+	tests := []struct {
+		format string
+		args   []any
+		want   int
+	}{
+		{"a%sb", []any{"xyz"}, 5},
+		{"%[2]s %[1]s", []any{"ab", "cde"}, 6},
+		{"%[1]s%[1]s%[1]s", []any{"abcd"}, 12},
+		{"%s%[1]s%s", []any{"ab", "cde"}, 7},
+		{"%5d|%-4s", []any{int64(1), "a"}, 10},
+		{"%.3s|%8.3s|%.2[1]s", []any{"abcdef", "abcdef"}, 3 + 1 + 8 + 1 + 2},
+		{"%.4f", []any{1.5}, 4},
+		{"100%%", nil, 4},
+		{"%s %s", []any{"a"}, 2},          // the second verb has no argument
+		{"%[3]s|%[1]5s", []any{"abc"}, 1}, // fmt rejects both indexes
+		{"%5[1]s", []any{"abc"}, 5},
+	}
+	for _, tt := range tests {
+		got := formatOutputBytes(tt.format, tt.args, 1000)
+		if got != tt.want {
+			t.Errorf("formatOutputBytes(%q) = %d, want %d", tt.format, got, tt.want)
+		}
+		if out := fmt.Sprintf(tt.format, tt.args...); got > len(out) {
+			t.Errorf("formatOutputBytes(%q) = %d, more than len(%q)", tt.format, got, out)
+		}
+	}
+	if got := formatOutputBytes(strings.Repeat("%[1]s", 1000), []any{"0123456789"}, 50); got <= 50 {
+		t.Errorf("formatOutputBytes of a repeated argument = %d, want more than the limit 50", got)
+	}
+}
+
 // TestFilterRandomEmptyInput tests random with empty input
 func TestFilterRandomEmptyInput(t *testing.T) {
 	result, err := filterRandom(AsValue([]int{}), nil)

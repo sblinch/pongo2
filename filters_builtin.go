@@ -2113,11 +2113,19 @@ func filterStringformat(in *Value, param *Value) (*Value, error) {
 // checkStringformatFormat rejects formats that could print the value more than
 // once or pad it beyond maxCharPadding, keeping the output linear in size.
 func checkStringformatFormat(format string) error {
+	return checkFormat("stringformat", format, false)
+}
+
+// checkFormat rejects formats with '*' or a width or precision above
+// maxCharPadding, and with argument indexes ("%[2]s") if indexes is false,
+// else with an argument index that is not digits and "]".
+// name is the user of the format, for the error messages.
+func checkFormat(name, format string, indexes bool) error {
 	for i := 0; i < len(format); i++ {
 		if format[i] != '%' {
 			continue
 		}
-		verb, err := checkStringformatVerb(format, i+1)
+		verb, err := checkFormatVerb(name, format, i+1, indexes)
 		if err != nil {
 			return err
 		}
@@ -2126,23 +2134,36 @@ func checkStringformatFormat(format string) error {
 	return nil
 }
 
-// checkStringformatVerb checks the flags, width and precision of the verb
+// checkFormatVerb checks the flags, width and precision of the verb
 // specification starting at format[i] and returns the index of its verb.
-func checkStringformatVerb(format string, i int) (int, error) {
+func checkFormatVerb(name, format string, i int, indexes bool) (int, error) {
 	num := 0
 	for ; i < len(format); i++ {
 		switch c := format[i]; {
 		case c >= '0' && c <= '9':
 			num = num*10 + int(c-'0')
 			if num > maxCharPadding {
-				return i, fmt.Errorf("stringformat doesn't support a width or precision above %d", maxCharPadding)
+				return i, fmt.Errorf("%s doesn't support a width or precision above %d", name, maxCharPadding)
 			}
 		case c == '.':
 			num = 0
 		case c == '+' || c == '-' || c == '#' || c == ' ':
 			// A flag.
+		case c == '[' && indexes:
+			// An argument index; its digits are not a width.
+			end := i + 1
+			for end < len(format) && format[end] >= '0' && format[end] <= '9' {
+				end++
+			}
+			if end == i+1 || end == len(format) || format[end] != ']' {
+				return i, fmt.Errorf("%s doesn't support a malformed argument index", name)
+			}
+			i = end
+			num = 0
+		case c == '*' && indexes:
+			return i, fmt.Errorf("%s doesn't support '*'", name)
 		case c == '[' || c == '*':
-			return i, errors.New("stringformat doesn't support argument indexes or '*'")
+			return i, fmt.Errorf("%s doesn't support argument indexes or '*'", name)
 		default:
 			return i, nil
 		}

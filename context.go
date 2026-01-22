@@ -92,8 +92,8 @@ type ExecutionContext struct {
 	// The |safe filter bypasses escaping.
 	Autoescape bool
 
-	// Settings from the template's Options: DeepResolve,
-	// DisableContextFunctions, DisableNestedFunctions and IgnoreVariableCase.
+	// Settings from the template's Options: DeepResolve, DisableContextFunctions,
+	// DisableNestedFunctions, IgnoreVariableCase and Translator.
 	executionOptions
 
 	// User-provided data from Execute(). Treat as READ-ONLY to avoid side effects.
@@ -140,6 +140,9 @@ type executionOptions struct {
 	// If this is set to true, struct fields, map keys, and variable names will be treated as case-insensitive.
 	IgnoreVariableCase bool
 
+	// Assigns a translation function to be used for the translate tag.
+	Translator TranslateFunc
+
 	// autoescapeFilter is the name of the filter that escapes output while
 	// Autoescape is on (see Options.AutoescapeFilter).
 	autoescapeFilter string
@@ -152,6 +155,7 @@ func newExecutionOptions(opt *Options) executionOptions {
 		DisableContextFunctions: opt.DisableContextFunctions,
 		DisableNestedFunctions:  opt.DisableNestedFunctions,
 		IgnoreVariableCase:      opt.IgnoreVariableCase,
+		Translator:              opt.Translator,
 		autoescapeFilter:        opt.AutoescapeFilter,
 	}
 }
