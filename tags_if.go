@@ -1,5 +1,7 @@
 package pongo2
 
+import "fmt"
+
 // tagIfNode represents the {% if %} tag.
 //
 // The if tag evaluates a condition and renders its contents only if the condition
@@ -93,18 +95,18 @@ func tagIfParser(doc *Parser, start *Token, arguments *Parser) (INodeTag, error)
 	// Check the rest
 	seenElse := false
 	for {
-		wrapper, tagArgs, err := doc.WrapUntilTag("elif", "else", "endif")
+		wrapper, tagArgs, err := doc.WrapUntilTag("elif", "elseif", "else", "endif")
 		if err != nil {
 			return nil, err
 		}
 		ifNode.wrappers = append(ifNode.wrappers, wrapper)
 
 		switch wrapper.Endtag {
-		case "elif":
+		case "elif", "elseif":
 			if seenElse {
-				return nil, tagArgs.Error("Unexpected 'elif' tag after 'else'.", nil)
+				return nil, tagArgs.Error(fmt.Sprintf("Unexpected '%s' tag after 'else'.", wrapper.Endtag), nil)
 			}
-			// elif can take a condition
+			// elif (or its alias elseif) can take a condition
 			condition, err = tagArgs.ParseExpression()
 			if err != nil {
 				return nil, err
