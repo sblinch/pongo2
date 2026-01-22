@@ -198,3 +198,74 @@ func TestOptionsDisableFunctions(t *testing.T) {
 		}
 	})
 }
+
+type caseTestInner struct {
+	Deep string
+}
+
+type caseTestObject struct {
+	caseTestInner
+	Field  string
+	secret string
+	bar    string
+	Bar    string
+}
+
+func TestOptionsIgnoreVariableCase(t *testing.T) {
+	obj := caseTestObject{caseTestInner{"deep"}, "field", "secret", "unexported", "exported"}
+	ctx := pongo2.Context{
+		"name": "public",
+		"Ab":   1,
+		"aB":   2,
+		"obj":  obj,
+		"ptr":  &obj,
+		"m":    map[string]string{"Key": "string map"},
+		"a":    map[string]any{"Key": "any map"},
+		"i":    map[any]any{"Key": "interface map", 1: "int key"},
+		"x":    "{{ NAME }}",
+	}
+
+	tests := []struct {
+		name string
+		tpl  string
+		want string // result with IgnoreVariableCase
+		off  string // result without IgnoreVariableCase
+	}{
+		{"context variable", `{{ NAME }}`, "public", ""},
+		{"exact context key before folded private key", `{% with Name="private" %}{{ name }}{% endwith %}`, "public", "public"},
+		{"lowest key wins", `{{ ab }}`, "1", ""},
+		{"struct field", `{{ obj.field }}`, "field", ""},
+		{"struct field through pointer", `{{ ptr.FIELD }}`, "field", ""},
+		{"embedded field", `{{ obj.deep }}`, "deep", ""},
+		{"exported field before unexported exact name", `{{ obj.bar }}`, "exported", ""},
+		{"unexported field stays hidden", `{{ obj.Secret }}`, "", ""},
+		{"string map key", `{{ m.key }}`, "string map", ""},
+		{"any map key", `{{ a.KEY }}`, "any map", ""},
+		{"interface map key", `{{ i.key }}`, "interface map", ""},
+		{"subscript struct field", `{{ obj["FIELD"] }}`, "field", ""},
+		{"subscript map key", `{{ m["kEY"] }}`, "string map", ""},
+		{"deeply resolved template", `{{ x }}`, "public", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			set := pongo2.NewSet(t.Name(), &pongo2.DummyLoader{})
+			set.Options.DeepResolve = true
+			tpl, err := set.FromString(tt.tpl)
+			if err != nil {
+				t.Fatalf("FromString: %v", err)
+			}
+			// Off, on, off, on: cached lookups must not leak between modes.
+			for _, ignoreCase := range []bool{false, true, false, true} {
+				tpl.Options.IgnoreVariableCase = ignoreCase
+				want := tt.off
+				if ignoreCase {
+					want = tt.want
+				}
+				got, err := tpl.Execute(ctx)
+				if err != nil || got != want {
+					t.Errorf("IgnoreVariableCase=%v: Execute = %q, %v; want %q", ignoreCase, got, err, want)
+				}
+			}
+		})
+	}
+}

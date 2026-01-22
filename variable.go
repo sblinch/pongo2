@@ -467,6 +467,12 @@ func (vr *variableResolver) lookupInitialValue(ctx *ExecutionContext) (current r
 	if !found {
 		val, found = ctx.Public[name]
 	}
+	if !found && ctx.IgnoreVariableCase {
+		val, found = lookupFolded(ctx.Private, name)
+		if !found {
+			val, found = lookupFolded(ctx.Public, name)
+		}
+	}
 	if !found {
 		val = builtinFunction(name)
 		isBuiltin = val != nil
@@ -565,7 +571,8 @@ func (vr *variableResolver) resolveNextPart(
 ) (reflect.Value, bool, bool, error) {
 	if part.typ == varTypeIdent {
 		origType := current.Type()
-		if c := part.cache.Load(); c != nil && c.typ == origType {
+		// A cached miss is exact; a lookup that ignores case must search again.
+		if c := part.cache.Load(); c != nil && c.typ == origType && !(c.missing && ctx.IgnoreVariableCase) {
 			res, bound, isNil := resolveCachedIdent(current, c)
 			return res, bound, isNil, nil
 		}
@@ -606,10 +613,17 @@ func (vr *variableResolver) resolveNextPart(
 		}
 
 		if current.Kind() == reflect.Struct {
-			singleLevel := !deref || origType.Elem() == current.Type()
 			sf, ok := current.Type().FieldByName(part.s)
+			folded := false
+			if (!ok || !sf.IsExported()) && ctx.IgnoreVariableCase {
+				sf, ok = current.Type().FieldByNameFunc(foldedExportedName(part.s))
+				folded = ok
+			}
+			// Matches that ignore case are not cached, because the cache also
+			// serves renders without IgnoreVariableCase.
+			cacheable := !folded && (!deref || origType.Elem() == current.Type())
 			if !ok || !sf.IsExported() {
-				if singleLevel {
+				if cacheable {
 					part.cache.Store(&identLookupCache{
 						typ:         origType,
 						methodIndex: -1,
@@ -624,7 +638,7 @@ func (vr *variableResolver) resolveNextPart(
 				if !f.CanInterface() {
 					return reflect.Value{}, false, true, nil
 				}
-				if singleLevel {
+				if cacheable {
 					part.cache.Store(&identLookupCache{
 						typ:         origType,
 						methodIndex: -1,
@@ -634,7 +648,7 @@ func (vr *variableResolver) resolveNextPart(
 				}
 				return f, false, false, nil
 			}
-			if singleLevel {
+			if cacheable {
 				part.cache.Store(&identLookupCache{
 					typ:         origType,
 					methodIndex: -1,
@@ -672,7 +686,7 @@ func (vr *variableResolver) resolvePartByType(
 	case varTypeInt:
 		return vr.resolveIntIndex(current, part)
 	case varTypeIdent:
-		return vr.resolveIdentifier(current, part)
+		return vr.resolveIdentifier(current, part, ctx.IgnoreVariableCase)
 	case varTypeSubscript:
 		return vr.resolveSubscript(ctx, current, part)
 	default:
@@ -701,39 +715,63 @@ func (vr *variableResolver) resolveIntIndex(current reflect.Value, part *variabl
 	}
 }
 
-// resolveIdentifier resolves a field or map key access by name.
-func (vr *variableResolver) resolveIdentifier(current reflect.Value, part *variablePart) (reflect.Value, bool, error) {
+// resolveIdentifier resolves a field or map key access by name. If ignoreCase
+// is true and no name matches exactly, a name that matches under Unicode case
+// folding is used.
+func (vr *variableResolver) resolveIdentifier(current reflect.Value, part *variablePart, ignoreCase bool) (reflect.Value, bool, error) {
 	switch current.Kind() {
 	case reflect.Struct:
-		return exportedFieldByName(current, part.s), false, nil
+		f := exportedFieldByName(current, part.s)
+		if !f.IsValid() && ignoreCase {
+			f = exportedFieldByFoldedName(current, part.s)
+		}
+		return f, false, nil
 	case reflect.Map:
 		if current.CanInterface() {
 			switch m := current.Interface().(type) {
 			case map[string]any:
-				return reflect.ValueOf(m[part.s]), false, nil
+				return stringMapIndex(m, part.s, ignoreCase), false, nil
 			case Context:
-				return reflect.ValueOf(m[part.s]), false, nil
+				return stringMapIndex(m, part.s, ignoreCase), false, nil
 			default:
 			}
 		}
+		var v reflect.Value
 		keyType := current.Type().Key()
-		if keyType.Kind() == reflect.String {
+		switch {
+		case keyType.Kind() == reflect.String:
 			if part.sVal.IsValid() && part.sVal.Type() == keyType {
-				return current.MapIndex(part.sVal), false, nil
+				v = current.MapIndex(part.sVal)
+			} else {
+				v = current.MapIndex(reflect.ValueOf(part.s).Convert(keyType))
 			}
-			return current.MapIndex(reflect.ValueOf(part.s).Convert(keyType)), false, nil
-		}
-		if keyType.Kind() == reflect.Interface && reflect.TypeFor[string]().Implements(keyType) {
+		case keyType.Kind() == reflect.Interface && reflect.TypeFor[string]().Implements(keyType):
 			if part.sVal.IsValid() {
-				return current.MapIndex(part.sVal), false, nil
+				v = current.MapIndex(part.sVal)
+			} else {
+				v = current.MapIndex(reflect.ValueOf(part.s))
 			}
-			return current.MapIndex(reflect.ValueOf(part.s)), false, nil
+		default:
+			return reflect.Value{}, true, nil
 		}
-		return reflect.Value{}, true, nil
+		if !v.IsValid() && ignoreCase {
+			v = foldedMapIndex(current, part.s)
+		}
+		return v, false, nil
 	default:
 		return reflect.Value{}, false, fmt.Errorf("can't access a field by name on type %s (variable %s)",
 			current.Kind().String(), vr.String())
 	}
+}
+
+// stringMapIndex returns the value of key in m. If ignoreCase is true and m has
+// no such key, it uses a key that matches under Unicode case folding.
+func stringMapIndex(m map[string]any, key string, ignoreCase bool) reflect.Value {
+	v, ok := m[key]
+	if !ok && ignoreCase {
+		v, _ = lookupFolded(m, key)
+	}
+	return reflect.ValueOf(v)
 }
 
 // resolveSubscript resolves a subscript access (e.g., foo[bar]).
@@ -763,7 +801,11 @@ func (vr *variableResolver) resolveSubscript(
 		}
 		return reflect.Value{}, true, nil
 	case reflect.Struct:
-		return exportedFieldByName(current, sv.String()), false, nil
+		f := exportedFieldByName(current, sv.String())
+		if !f.IsValid() && ctx.IgnoreVariableCase {
+			f = exportedFieldByFoldedName(current, sv.String())
+		}
+		return f, false, nil
 	case reflect.Map:
 		if sv.IsNil() {
 			return reflect.Value{}, true, nil
@@ -771,12 +813,19 @@ func (vr *variableResolver) resolveSubscript(
 		svResolved := sv.getResolvedValue()
 		keyType := current.Type().Key()
 		if svResolved.IsValid() && svResolved.Comparable() {
-			if svResolved.Type().AssignableTo(keyType) {
-				return current.MapIndex(svResolved), false, nil
+			var v reflect.Value
+			switch {
+			case svResolved.Type().AssignableTo(keyType):
+				v = current.MapIndex(svResolved)
+			case keyType.Kind() == reflect.String && svResolved.Kind() == reflect.String:
+				v = current.MapIndex(svResolved.Convert(keyType))
+			default:
+				return reflect.Value{}, true, nil
 			}
-			if keyType.Kind() == reflect.String && svResolved.Kind() == reflect.String {
-				return current.MapIndex(svResolved.Convert(keyType)), false, nil
+			if !v.IsValid() && ctx.IgnoreVariableCase && svResolved.Kind() == reflect.String {
+				v = foldedMapIndex(current, svResolved.String())
 			}
+			return v, false, nil
 		}
 		return reflect.Value{}, true, nil
 	default:

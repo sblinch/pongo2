@@ -2,6 +2,7 @@ package pongo2
 
 import (
 	"fmt"
+	"go/token"
 	"math"
 	"reflect"
 	"sort"
@@ -812,11 +813,76 @@ func exportedFieldByName(v reflect.Value, name string) reflect.Value {
 	if !ok {
 		return reflect.Value{}
 	}
+	return exportedField(v, sf)
+}
+
+// exportedFieldByFoldedName is like exportedFieldByName, but the name matches
+// field names under Unicode case folding.
+func exportedFieldByFoldedName(v reflect.Value, name string) reflect.Value {
+	sf, ok := v.Type().FieldByNameFunc(foldedExportedName(name))
+	if !ok {
+		return reflect.Value{}
+	}
+	return exportedField(v, sf)
+}
+
+// exportedField returns the field sf of struct v, or the zero Value if the
+// field is hidden or behind a nil embedded pointer.
+func exportedField(v reflect.Value, sf reflect.StructField) reflect.Value {
 	f, err := v.FieldByIndexErr(sf.Index)
 	if err != nil || !f.CanInterface() {
 		return reflect.Value{}
 	}
 	return f
+}
+
+// foldedExportedName returns a FieldByNameFunc match function for the exported
+// names that are equal to name under Unicode case folding.
+func foldedExportedName(name string) func(string) bool {
+	return func(fieldName string) bool {
+		return token.IsExported(fieldName) && strings.EqualFold(fieldName, name)
+	}
+}
+
+// lookupFolded returns the value of the key of m that is equal to key under
+// Unicode case folding. If more keys match, the lowest key is used, so the
+// result does not depend on the map order.
+func lookupFolded(m map[string]any, key string) (any, bool) {
+	var (
+		val   any
+		match string
+		found bool
+	)
+	for k, v := range m {
+		if strings.EqualFold(k, key) && (!found || k < match) {
+			val, match, found = v, k, true
+		}
+	}
+	return val, found
+}
+
+// foldedMapIndex is like lookupFolded for a map value with string keys (or
+// interface keys that hold strings).
+func foldedMapIndex(m reflect.Value, key string) reflect.Value {
+	var (
+		val   reflect.Value
+		match string
+		found bool
+	)
+	iter := m.MapRange()
+	for iter.Next() {
+		k := iter.Key()
+		if k.Kind() == reflect.Interface {
+			k = k.Elem()
+		}
+		if k.Kind() != reflect.String {
+			continue
+		}
+		if ks := k.String(); strings.EqualFold(ks, key) && (!found || ks < match) {
+			val, match, found = iter.Value(), ks, true
+		}
+	}
+	return val
 }
 
 // Element returns a Value of the key name from a map[string]T. If the underlying value is not a map, an empty value

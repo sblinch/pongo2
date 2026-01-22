@@ -93,7 +93,7 @@ type ExecutionContext struct {
 	Autoescape bool
 
 	// Settings from the template's Options: DeepResolve,
-	// DisableContextFunctions and DisableNestedFunctions.
+	// DisableContextFunctions, DisableNestedFunctions and IgnoreVariableCase.
 	executionOptions
 
 	// User-provided data from Execute(). Treat as READ-ONLY to avoid side effects.
@@ -137,6 +137,9 @@ type executionOptions struct {
 	// If this is set to true, functions within context variables (such as struct member functions) cannot be called.
 	DisableNestedFunctions bool
 
+	// If this is set to true, struct fields, map keys, and variable names will be treated as case-insensitive.
+	IgnoreVariableCase bool
+
 	// autoescapeFilter is the name of the filter that escapes output while
 	// Autoescape is on (see Options.AutoescapeFilter).
 	autoescapeFilter string
@@ -148,6 +151,7 @@ func newExecutionOptions(opt *Options) executionOptions {
 		DeepResolve:             opt.DeepResolve,
 		DisableContextFunctions: opt.DisableContextFunctions,
 		DisableNestedFunctions:  opt.DisableNestedFunctions,
+		IgnoreVariableCase:      opt.IgnoreVariableCase,
 		autoescapeFilter:        opt.AutoescapeFilter,
 	}
 }
