@@ -92,13 +92,9 @@ type ExecutionContext struct {
 	// The |safe filter bypasses escaping.
 	Autoescape bool
 
-	// If this is set to true, variables that resolve to *Template or string values
-	// containing template tags are further resolved.
-	DeepResolve bool
-
-	// autoescapeFilter is the name of the filter that escapes output while
-	// Autoescape is on (see Options.AutoescapeFilter).
-	autoescapeFilter string
+	// Settings from the template's Options: DeepResolve,
+	// DisableContextFunctions and DisableNestedFunctions.
+	executionOptions
 
 	// User-provided data from Execute(). Treat as READ-ONLY to avoid side effects.
 	Public Context
@@ -126,6 +122,34 @@ type ExecutionContext struct {
 
 	// Preallocated scratch storage for number formatting.
 	numBuf [32]byte
+}
+
+// executionOptions holds the settings of a render that come from Options.
+// Child contexts and deeply resolved templates take them from their parent.
+type executionOptions struct {
+	// If this is set to true, variables that resolve to *Template or string values
+	// containing template tags are further resolved.
+	DeepResolve bool
+
+	// If this is set to true, functions directly assigned as context variables cannot be called.
+	DisableContextFunctions bool
+
+	// If this is set to true, functions within context variables (such as struct member functions) cannot be called.
+	DisableNestedFunctions bool
+
+	// autoescapeFilter is the name of the filter that escapes output while
+	// Autoescape is on (see Options.AutoescapeFilter).
+	autoescapeFilter string
+}
+
+// newExecutionOptions returns the execution settings of opt.
+func newExecutionOptions(opt *Options) executionOptions {
+	return executionOptions{
+		DeepResolve:             opt.DeepResolve,
+		DisableContextFunctions: opt.DisableContextFunctions,
+		DisableNestedFunctions:  opt.DisableNestedFunctions,
+		autoescapeFilter:        opt.AutoescapeFilter,
+	}
 }
 
 var pongo2MetaContext = Context{
@@ -164,8 +188,7 @@ func newExecutionContext(tpl *Template, ctx Context) *ExecutionContext {
 		Autoescape: tpl.set.getAutoescape(),
 		tagState:   make(map[any]any),
 
-		DeepResolve:      tpl.Options.DeepResolve,
-		autoescapeFilter: tpl.Options.AutoescapeFilter,
+		executionOptions: newExecutionOptions(tpl.Options),
 	}
 	ec.root = ec
 	ec.renderVal = renderState{limits: tpl.set.getLimits()}
@@ -180,8 +203,7 @@ func acquireRootExecutionContext(tpl *Template, public Context, render *renderSt
 	ctx.template = tpl
 	ctx.root = ctx
 	ctx.Autoescape = tpl.set.getAutoescape()
-	ctx.DeepResolve = tpl.Options.DeepResolve
-	ctx.autoescapeFilter = tpl.Options.AutoescapeFilter
+	ctx.executionOptions = newExecutionOptions(tpl.Options)
 	ctx.Public = public
 	ctx.Private["pongo2"] = pongo2MetaContext
 	if render != nil {
@@ -236,8 +258,7 @@ func acquireChildExecutionContext(parent *ExecutionContext) *ExecutionContext {
 	}
 	ctx.render = parent.render
 	ctx.Autoescape = parent.Autoescape
-	ctx.DeepResolve = parent.DeepResolve
-	ctx.autoescapeFilter = parent.autoescapeFilter
+	ctx.executionOptions = parent.executionOptions
 	ctx.Public = parent.Public
 	ctx.Shared = parent.Shared
 	ctx.tagState = parent.tagState
@@ -279,8 +300,7 @@ func NewChildExecutionContext(parent *ExecutionContext) *ExecutionContext {
 		tagState:   parent.tagState,
 		render:     parent.render,
 
-		DeepResolve:      parent.DeepResolve,
-		autoescapeFilter: parent.autoescapeFilter,
+		executionOptions: parent.executionOptions,
 	}
 	newctx.Shared = parent.Shared
 

@@ -1,6 +1,7 @@
 package pongo2
 
 import (
+	"errors"
 	"fmt"
 	"reflect"
 	"slices"
@@ -22,6 +23,7 @@ const (
 var (
 	typeOfValuePtr         = reflect.TypeFor[*Value]()
 	typeOfExecCtxPtr       = reflect.TypeFor[*ExecutionContext]()
+	typeOfMacroFunc        = reflect.TypeFor[macroFunc]()
 	typeOfBlockInformation = reflect.TypeFor[tagBlockInformation]()
 )
 
@@ -365,12 +367,12 @@ func (vr *variableResolver) resolveVal(ctx *ExecutionContext) (Value, error) {
 	}
 
 	var current reflect.Value
-	var isSafe bool
+	var isSafe, isBuiltin bool
 
 	for idx, part := range vr.parts {
 		var isBoundMethod bool
 		if idx == 0 {
-			current, isSafe = vr.lookupInitialValue(ctx)
+			current, isSafe, isBuiltin = vr.lookupInitialValue(ctx)
 		} else if part.typ != varTypeCall {
 			// Safety of a container does not carry over to fields, map entries, or indexed elements.
 			isSafe = false
@@ -396,6 +398,10 @@ func (vr *variableResolver) resolveVal(ctx *ExecutionContext) (Value, error) {
 
 		// Handle function call
 		if part.isFunctionCall || current.Kind() == reflect.Func && !(vr.keepLastFunc && idx == len(vr.parts)-1) {
+			if !callPermitted(ctx, idx, current, isBuiltin) {
+				return Value{}, errors.New("function invocation support is disabled")
+			}
+
 			var err error
 			current, isSafe, err = vr.handleFunctionCall(ctx, current, part, isBoundMethod)
 			if err != nil {
@@ -454,7 +460,8 @@ func (vr *variableResolver) resolveDictDefinition(ctx *ExecutionContext) (*Value
 }
 
 // lookupInitialValue looks up the first part of the variable in the context.
-func (vr *variableResolver) lookupInitialValue(ctx *ExecutionContext) (reflect.Value, bool) {
+// isBuiltin reports that the value is a builtin function (see builtinFunction).
+func (vr *variableResolver) lookupInitialValue(ctx *ExecutionContext) (current reflect.Value, isSafe, isBuiltin bool) {
 	name := vr.parts[0].s
 	val, found := ctx.Private[name]
 	if !found {
@@ -462,14 +469,25 @@ func (vr *variableResolver) lookupInitialValue(ctx *ExecutionContext) (reflect.V
 	}
 	if !found {
 		val = builtinFunction(name)
+		isBuiltin = val != nil
 	}
 	if vp, ok := val.(*Value); ok {
 		if vp == nil {
-			return reflect.Value{}, false
+			return reflect.Value{}, false, false
 		}
-		return vp.val, vp.safe
+		return vp.val, vp.safe, false
 	}
-	return reflect.ValueOf(val), false
+	return reflect.ValueOf(val), false, isBuiltin
+}
+
+// callPermitted reports whether the options allow a call of fn, the value of
+// part idx of the variable. Macros and builtin functions are part of the
+// template, not of the context, so DisableContextFunctions does not block them.
+func callPermitted(ctx *ExecutionContext, idx int, fn reflect.Value, isBuiltin bool) bool {
+	if idx > 0 {
+		return !ctx.DisableNestedFunctions
+	}
+	return !ctx.DisableContextFunctions || isBuiltin || fn.Type() == typeOfMacroFunc
 }
 
 // unpackValue unwraps interfaces and nested *Value wrappers from current.

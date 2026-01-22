@@ -115,3 +115,86 @@ func TestOptionsAutoescapeFilter(t *testing.T) {
 		}
 	})
 }
+
+type functionsTestObject struct {
+	Field string
+}
+
+func (functionsTestObject) Method() string { return "method" }
+
+func TestOptionsDisableFunctions(t *testing.T) {
+	ctx := pongo2.Context{
+		"f":   func() string { return "f" },
+		"obj": functionsTestObject{Field: "field"},
+		"m":   map[string]any{"g": func() string { return "g" }},
+		"x":   "{{ f() }}",
+	}
+
+	tests := []struct {
+		name           string
+		tpl            string
+		disableContext bool
+		disableNested  bool
+		want           string // empty: the render fails
+	}{
+		{"context call allowed", `{{ f() }}`, false, true, "f"},
+		{"context call disabled", `{{ f() }}`, true, false, ""},
+		{"context function without brackets disabled", `{{ f }}`, true, false, ""},
+		{"callable test does not call", `{% if f is callable %}y{% endif %}`, true, true, "y"},
+		{"method allowed", `{{ obj.Method() }}`, true, false, "method"},
+		{"method disabled", `{{ obj.Method() }}`, false, true, ""},
+		{"method without brackets disabled", `{{ obj.Method }}`, false, true, ""},
+		{"map function disabled", `{{ m.g() }}`, false, true, ""},
+		{"field stays usable", `{{ obj.Field }}`, true, true, "field"},
+		{"macro is not a context function", `{% macro mac() %}x{% endmacro %}{{ mac() }}`, true, true, "x"},
+		{"builtin range is not a context function", `{{ range(2)|join:"," }}`, true, true, "0,1"},
+		{"context function named like a builtin is disabled", `{% with range=f %}{{ range() }}{% endwith %}`, true, false, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			set := pongo2.NewSet(t.Name(), &pongo2.DummyLoader{})
+			tpl, err := set.FromString(tt.tpl)
+			if err != nil {
+				t.Fatalf("FromString: %v", err)
+			}
+			tpl.Options.DisableContextFunctions = tt.disableContext
+			tpl.Options.DisableNestedFunctions = tt.disableNested
+			got, err := tpl.Execute(ctx)
+			if tt.want == "" {
+				if err == nil || !strings.Contains(err.Error(), "function invocation support is disabled") {
+					t.Errorf("Execute = %q, %v; want a disabled-function error", got, err)
+				}
+				return
+			}
+			if err != nil || got != tt.want {
+				t.Errorf("Execute = %q, %v; want %q", got, err, tt.want)
+			}
+		})
+	}
+
+	t.Run("deeply resolved template uses the options of the render", func(t *testing.T) {
+		set := pongo2.NewSet(t.Name(), &pongo2.DummyLoader{})
+		tpl, err := set.FromString(`{{ x }}`)
+		if err != nil {
+			t.Fatalf("FromString: %v", err)
+		}
+		tpl.Options.DeepResolve = true
+		if got, err := tpl.Execute(ctx); err != nil || got != "f" {
+			t.Fatalf("Execute = %q, %v; want %q", got, err, "f")
+		}
+		tpl.Options.DisableContextFunctions = true
+		if _, err := tpl.Execute(ctx); err == nil || !strings.Contains(err.Error(), "function invocation support is disabled") {
+			t.Errorf("Execute = %v, want a disabled-function error", err)
+		}
+	})
+
+	t.Run("DeepResolver keeps the options of the set", func(t *testing.T) {
+		set := pongo2.NewSet(t.Name(), &pongo2.DummyLoader{})
+		set.Options.DisableContextFunctions = true
+		dr := set.DeepResolver(ctx)
+		dr.UpdateOptions(&pongo2.Options{AutoescapeFilter: "escape"})
+		if _, err := dr.Evaluate("f()"); err == nil || !strings.Contains(err.Error(), "function invocation support is disabled") {
+			t.Errorf("Evaluate = %v, want a disabled-function error", err)
+		}
+	})
+}

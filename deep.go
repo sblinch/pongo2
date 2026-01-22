@@ -15,6 +15,9 @@ type DeepResolver struct {
 	vr     *variableResolver
 	tpl    *Template
 	public Context
+	// opts are the execution settings of the set's Options when the
+	// resolver was made, with DeepResolve set.
+	opts executionOptions
 }
 
 func (ts *TemplateSet) DeepResolver(ctx Context) *DeepResolver {
@@ -28,12 +31,14 @@ func (ts *TemplateSet) DeepResolver(ctx Context) *DeepResolver {
 		name:        "<string>",
 		Options:     newOptions().Update(ts.Options),
 	}
-	tpl.Options.DeepResolve = true
+	opts := newExecutionOptions(tpl.Options)
+	opts.DeepResolve = true
 
 	return &DeepResolver{
 		vr:     &variableResolver{},
 		tpl:    tpl,
 		public: ctx,
+		opts:   opts,
 	}
 }
 
@@ -41,10 +46,11 @@ func (dr *DeepResolver) UpdateContext(ctx Context) {
 	dr.public.Update(ctx)
 }
 
+// UpdateOptions updates the options of the resolver from other. Of the
+// execution settings, only the autoescape filter changes.
 func (dr *DeepResolver) UpdateOptions(other *Options) {
 	dr.tpl.Options.Update(other)
-	// A DeepResolver always resolves deeply.
-	dr.tpl.Options.DeepResolve = true
+	dr.opts.autoescapeFilter = dr.tpl.Options.AutoescapeFilter
 }
 
 func (dr *DeepResolver) Evaluate(s string) (*Value, error) {
@@ -54,6 +60,7 @@ func (dr *DeepResolver) Evaluate(s string) (*Value, error) {
 func (dr *DeepResolver) Resolve(i interface{}) (*Value, error) {
 	ctx := acquireRootExecutionContext(dr.tpl, dr.public, nil)
 	defer releaseRootExecutionContext(ctx)
+	ctx.executionOptions = dr.opts
 
 	r, modified, err := dr.vr.resolveInterface(ctx, i, nil)
 	if err != nil {
