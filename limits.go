@@ -418,7 +418,7 @@ func (ctx *ExecutionContext) applyFilter(name string, fn FilterFunction, in, par
 		return fn(in, param)
 	}
 	if estimate, ok := filterOutputEstimates[name]; ok {
-		if err := ctx.checkValueBytes(estimate(in, param, ctx.render.limits.MaxValueBytes, ctx.Autoescape), token); err != nil {
+		if err := ctx.checkValueBytes(estimate(in, param, ctx.render.limits.MaxValueBytes, ctx.escapesHTML()), token); err != nil {
 			return nil, err
 		}
 	}

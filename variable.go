@@ -1057,7 +1057,7 @@ func (v *nodeFilteredVariable) writeTo(ctx *ExecutionContext, writer TemplateWri
 	}
 	// The value size limit is only checked by executeVal's general path.
 	if last.strFilter != nil && !ctx.template.set.isFilterReplaced(last.name) && ctx.render.limits.MaxValueBytes == 0 {
-		if !ctx.Autoescape && last.isAutoescaping {
+		if !ctx.escapesHTML() && last.isAutoescaping {
 			val.safe = true
 		}
 		var param Value

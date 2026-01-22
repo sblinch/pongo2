@@ -99,14 +99,14 @@ type filterCall struct {
 }
 
 // unescapedFilters are the variants of builtin filters that escape parts of
-// their output themselves, for use while autoescape is off (like Django's
+// their output themselves, for use without HTML autoescaping (like Django's
 // needs_autoescape).
 var unescapedFilters = map[string]FilterFunction{
 	"join": filterJoinUnescaped,
 }
 
 // autoescapingFilters are builtin filters that HTML-escape unsafe input
-// themselves, which they must only do while autoescape is on (like Django's
+// themselves, which they must only do with HTML autoescaping (like Django's
 // needs_autoescape).
 var autoescapingFilters = map[string]bool{
 	"linebreaks":     true,
@@ -127,13 +127,15 @@ func (fc *filterCall) Execute(v *Value, ctx *ExecutionContext) (*Value, error) {
 		if latest, ok := ctx.template.set.getFilter(fc.name); ok {
 			fn = latest
 		}
-	} else if !ctx.Autoescape && fc.unescapedFunc != nil {
+	} else if !ctx.escapesHTML() && fc.unescapedFunc != nil {
 		fn = fc.unescapedFunc
 	}
 
-	// With autoescape off, built-in escaping filters must treat their input as trusted.
-	if !ctx.Autoescape && fc.isAutoescaping && !replaced {
-		v = &Value{val: v.val, safe: true}
+	// Without HTML autoescaping, built-in escaping filters must treat their input as trusted.
+	in := v
+	trusted := fc.isAutoescaping && !replaced && !ctx.escapesHTML()
+	if trusted {
+		in = &Value{val: v.val, safe: true}
 	}
 
 	if fc.parameter != nil {
@@ -145,11 +147,25 @@ func (fc *filterCall) Execute(v *Value, ctx *ExecutionContext) (*Value, error) {
 		param = valueNil
 	}
 
-	filteredValue, err := ctx.applyFilter(fc.name, fn, v, param, fc.token)
+	filteredValue, err := ctx.applyFilter(fc.name, fn, in, param, fc.token)
 	if err != nil {
 		return nil, updateErrorToken(err, ctx.template, fc.token)
 	}
+	if trusted {
+		return ctx.trustedFilterResult(v, filteredValue), nil
+	}
 	return filteredValue, nil
+}
+
+// trustedFilterResult returns out, the result of a builtin filter that escapes
+// unsafe input (see autoescapingFilters) after it got in marked as trusted.
+// With an autoescape filter other than "escape", out is unsafe unless in was
+// safe, so that the autoescape filter escapes the final value.
+func (ctx *ExecutionContext) trustedFilterResult(in, out *Value) *Value {
+	if out == nil || !ctx.escapesOutput() || in.isMarkedSafe() {
+		return out
+	}
+	return &Value{val: out.val}
 }
 
 // executeVal applies the filter to val, through a builtin fast path if there
@@ -159,9 +175,9 @@ func (fc *filterCall) executeVal(val Value, ctx *ExecutionContext) (Value, error
 		// Only Execute checks the size of the value a filter creates.
 		return fc.executeSlow(val, ctx)
 	}
-	// The fast path is the variant for use while autoescape is on.
-	if fc.valFilter != nil && (ctx.Autoescape || fc.unescapedFunc == nil) && !ctx.template.set.isFilterReplaced(fc.name) {
-		if !ctx.Autoescape && fc.isAutoescaping {
+	// The fast path is the variant for use while HTML autoescaping is on.
+	if fc.valFilter != nil && (ctx.escapesHTML() || fc.unescapedFunc == nil) && !ctx.template.set.isFilterReplaced(fc.name) {
+		if !ctx.escapesHTML() && fc.isAutoescaping {
 			val.safe = true
 		}
 		var param Value
@@ -179,7 +195,7 @@ func (fc *filterCall) executeVal(val Value, ctx *ExecutionContext) (Value, error
 		return out, nil
 	}
 	if fc.strFilter != nil && !ctx.template.set.isFilterReplaced(fc.name) {
-		if !ctx.Autoescape && fc.isAutoescaping {
+		if !ctx.escapesHTML() && fc.isAutoescaping {
 			val.safe = true
 		}
 		var param Value

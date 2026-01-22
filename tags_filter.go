@@ -90,12 +90,13 @@ func (node *tagFilterNode) Execute(ctx *ExecutionContext, writer TemplateWriter)
 			param = valueNil
 		}
 		in := value
-		if !ctx.Autoescape && autoescapingFilters[call.name] && !ctx.template.set.isFilterReplaced(call.name) && !in.safe {
+		trusted := !ctx.escapesHTML() && autoescapingFilters[call.name] && !ctx.template.set.isFilterReplaced(call.name)
+		if trusted && !in.safe {
 			in = &Value{val: in.val, safe: true}
 		}
 		var fn FilterFunction = func(in, param *Value) (*Value, error) {
 			unescaped := unescapedFilters[call.name]
-			if unescaped != nil && !ctx.Autoescape && !ctx.template.set.isFilterReplaced(call.name) {
+			if unescaped != nil && !ctx.escapesHTML() && !ctx.template.set.isFilterReplaced(call.name) {
 				return unescaped(in, param)
 			}
 			return ctx.template.set.ApplyFilter(call.name, in, param)
@@ -103,10 +104,14 @@ func (node *tagFilterNode) Execute(ctx *ExecutionContext, writer TemplateWriter)
 		if bodySafeFilters[call.name] && !ctx.template.set.isFilterReplaced(call.name) {
 			fn = preserveSafety(fn)
 		}
-		value, err = ctx.applyFilter(call.name, fn, in, param, node.position)
+		out, err := ctx.applyFilter(call.name, fn, in, param, node.position)
 		if err != nil {
 			return ctx.Error(err.Error(), node.position)
 		}
+		if trusted {
+			out = ctx.trustedFilterResult(value, out)
+		}
+		value = out
 		if value == nil {
 			value = valueNil
 		}

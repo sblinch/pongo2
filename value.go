@@ -1141,12 +1141,43 @@ func writeEscapedHTML(writer TemplateWriter, s string) error {
 	return nil
 }
 
-// writeValue renders v directly to writer, applying HTML escaping when autoescape
-// is active and v is not marked safe.
+// escapesOutput reports whether output is escaped: autoescape is on and
+// Options.AutoescapeFilter names a filter. An empty name turns escaping off.
+func (ctx *ExecutionContext) escapesOutput() bool {
+	return ctx.Autoescape && ctx.template.Options.AutoescapeFilter != ""
+}
+
+// escapesHTML reports whether output is escaped by the "escape" filter. Only
+// then do the builtin filters in autoescapingFilters and unescapedFilters
+// escape their input; another autoescape filter escapes the final value only.
+func (ctx *ExecutionContext) escapesHTML() bool {
+	return ctx.Autoescape && ctx.template.Options.AutoescapeFilter == "escape"
+}
+
+// autoescapeFunc returns the filter that escapes output while escapesOutput
+// reports true, or nil if the builtin HTML escaping applies.
+func (ctx *ExecutionContext) autoescapeFunc() (FilterFunction, error) {
+	name := ctx.template.Options.AutoescapeFilter
+	if name == "escape" {
+		return ctx.template.set.getCustomEscape(), nil
+	}
+	fn, ok := ctx.template.set.getFilter(name)
+	if !ok {
+		return nil, ctx.Error(fmt.Sprintf("Autoescape filter '%s' not found.", name), nil)
+	}
+	return fn, nil
+}
+
+// writeValue renders v directly to writer, applying the autoescape filter when
+// output is escaped and v is not marked safe.
 func writeValue(ctx *ExecutionContext, writer TemplateWriter, v Value) error {
-	needsEscape := ctx.Autoescape && !v.isMarkedSafe()
+	needsEscape := ctx.escapesOutput() && !v.isMarkedSafe()
 	if needsEscape {
-		if customEscape := ctx.template.set.getCustomEscape(); customEscape != nil {
+		customEscape, err := ctx.autoescapeFunc()
+		if err != nil {
+			return err
+		}
+		if customEscape != nil {
 			vc := v
 			escaped, err := customEscape(&vc, valueNil)
 			if err != nil {
@@ -1210,9 +1241,13 @@ func writeValue(ctx *ExecutionContext, writer TemplateWriter, v Value) error {
 }
 
 func writeStringValue(ctx *ExecutionContext, writer TemplateWriter, s string, safe bool) error {
-	needsEscape := ctx.Autoescape && !safe
+	needsEscape := ctx.escapesOutput() && !safe
 	if needsEscape {
-		if customEscape := ctx.template.set.getCustomEscape(); customEscape != nil {
+		customEscape, err := ctx.autoescapeFunc()
+		if err != nil {
+			return err
+		}
+		if customEscape != nil {
 			escaped, err := customEscape(AsValue(s), valueNil)
 			if err != nil {
 				return err
