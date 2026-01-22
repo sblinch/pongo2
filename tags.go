@@ -88,7 +88,15 @@ func (p *Parser) parseTagElement() (INodeTag, error) {
 
 	// Check for identifier
 	if tokenName == nil {
-		return nil, p.Error("Tag name must be an identifier.", nil)
+		if msg := p.PeekType(TokenString); msg != nil && p.template.set.Options.EnableTranslatorShorthand {
+			// Allow {% "translate me" %} as shorthand for {% translate "translate me" %}.
+			// The tag name takes the message's position for error messages.
+			name := *msg
+			name.Typ, name.Val = TokenIdentifier, "translate"
+			tokenName = &name
+		} else {
+			return nil, p.Error("Tag name must be an identifier.", nil)
+		}
 	}
 
 	// Check sandbox tag restriction

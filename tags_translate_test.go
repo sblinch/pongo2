@@ -188,6 +188,36 @@ func TestTranslateTagErrors(t *testing.T) {
 	}
 }
 
+func TestTranslateShorthand(t *testing.T) {
+	set := newTranslateSet(t, upperTranslator)
+	set.Options.EnableTranslatorShorthand = true
+	tpl, err := set.FromString(`{% "a %s", name %}|{% "b" as x %}{{ x }}`)
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	if out, err := tpl.Execute(pongo2.Context{"name": "c"}); err != nil || out != "A C|B" {
+		t.Errorf("got %q, %v; want %q", out, err, "A C|B")
+	}
+
+	off := newTranslateSet(t, upperTranslator)
+	if _, err := off.FromString(`{% "a" %}`); err == nil {
+		t.Error("shorthand without the option: expected parse error, got nil")
+	}
+
+	banned := newTranslateSet(t, upperTranslator)
+	banned.Options.EnableTranslatorShorthand = true
+	if err := banned.BanTag("translate"); err != nil {
+		t.Fatal(err)
+	}
+	_, err = banned.FromString("\n{% \"a\" %}")
+	if err == nil {
+		t.Fatal("shorthand with banned translate tag: expected parse error, got nil")
+	}
+	if e, ok := err.(*pongo2.Error); !ok || e.Line != 2 {
+		t.Errorf("error %v: want line 2", err)
+	}
+}
+
 // translateSecret has an unexported field that formatting must not show.
 type translateSecret struct {
 	Name string
