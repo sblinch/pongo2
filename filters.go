@@ -9,6 +9,9 @@ import (
 // FilterFunction is the type filter functions must fulfil
 type FilterFunction func(in *Value, param *Value) (out *Value, err error)
 
+// FilterArgsFunction is the type filter functions supporting arguments must fulfil
+type FilterArgsFunction func(in *Value, args *Args) (out *Value, err error)
+
 type (
 	valFilterFunction func(in Value, param Value) (Value, error)
 	strFilterFunction func(in Value, param Value) (out string, safe bool, err error)
@@ -16,8 +19,13 @@ type (
 
 var (
 	builtinFilters    = make(map[string]FilterFunction)
+	builtinFilterArgs = make(map[string]FilterArgsFunction)
 	builtinValFilters = make(map[string]valFilterFunction)
 	builtinStrFilters = make(map[string]strFilterFunction)
+
+	// builtinFilterAliases maps each name added by AliasBuiltinFilter to the
+	// name of the filter it aliases.
+	builtinFilterAliases = make(map[string]string)
 )
 
 // copyFilters creates a shallow copy of a filter map.
@@ -27,10 +35,20 @@ func copyFilters(src map[string]FilterFunction) map[string]FilterFunction {
 	return dst
 }
 
+// copyFilterArgs creates a shallow copy of a filterArgs map.
+func copyFilterArgs(src map[string]FilterArgsFunction) map[string]FilterArgsFunction {
+	dst := make(map[string]FilterArgsFunction, len(src))
+	maps.Copy(dst, src)
+	return dst
+}
+
 // BuiltinFilterExists returns true if the given filter is a built-in filter.
 // Use TemplateSet.FilterExists to check filters in a specific template set.
 func BuiltinFilterExists(name string) bool {
 	_, existing := builtinFilters[name]
+	if !existing {
+		_, existing = builtinFilterArgs[name]
+	}
 	return existing
 }
 
@@ -51,6 +69,38 @@ func registerFilterBuiltin(name string, fn FilterFunction) error {
 	return nil
 }
 
+// registerFilterArgsBuiltin registers a new filter with args to the global filter map.
+// This is used during package initialization to register builtin filters.
+func registerFilterArgsBuiltin(name string, fn FilterArgsFunction) error {
+	if _, exists := builtinFilterArgs[name]; exists {
+		return fmt.Errorf("filter with name '%s' is already registered", name)
+	}
+	delete(builtinFilters, name)
+	builtinFilterArgs[name] = fn
+	return nil
+}
+
+// AliasBuiltinFilter makes the builtin filter called name available as alias
+// as well. The alias gets every rule of the filter it names (escaping, sandbox
+// restrictions, value size limits). Like the registration of the builtin
+// filters, it is not safe for concurrent use: call it only during package
+// initialization (from an init function), before any template set is used.
+func AliasBuiltinFilter(name, alias string) error {
+	if !BuiltinFilterExists(name) {
+		return fmt.Errorf("filter with name '%s' does not exist (therefore cannot be aliased)", name)
+	}
+	if BuiltinFilterExists(alias) {
+		return fmt.Errorf("filter with name '%s' is already registered", alias)
+	}
+	if fn, exists := builtinFilters[name]; exists {
+		builtinFilters[alias] = fn
+	} else {
+		builtinFilterArgs[alias] = builtinFilterArgs[name]
+	}
+	builtinFilterAliases[alias] = name
+	return nil
+}
+
 // MustApplyFilter behaves like ApplyFilter, but panics on an error.
 // This function uses builtinFilters. Use TemplateSet.MustApplyFilter for set-specific filters.
 func MustApplyFilter(name string, value *Value, param *Value) *Value {
@@ -67,6 +117,11 @@ func MustApplyFilter(name string, value *Value, param *Value) *Value {
 func ApplyFilter(name string, value *Value, param *Value) (*Value, error) {
 	fn, existing := builtinFilters[name]
 	if !existing {
+		if fan, existing := builtinFilterArgs[name]; existing {
+			fn = adaptFilterArgs(nil, fan)
+		}
+	}
+	if fn == nil {
 		return nil, &Error{
 			Sender:    "applyfilter",
 			OrigError: fmt.Errorf("filter with name '%s' not found", name),
@@ -84,10 +139,63 @@ func ApplyFilter(name string, value *Value, param *Value) (*Value, error) {
 	return fn(value, param)
 }
 
+// ApplyFilterArgs applies a built-in filter to a given value using the given
+// arguments. Returns a *pongo2.Value or an error. Use TemplateSet.ApplyFilterArgs
+// for set-specific filters.
+func ApplyFilterArgs(name string, value *Value, args *Args) (*Value, error) {
+	return applyFilterArgs(name, builtinFilters[name], builtinFilterArgs[name], value, args)
+}
+
+// applyFilterArgs applies fn or argsFn, whichever is not nil, to value. A
+// FilterFunction takes at most one argument, positional or named.
+func applyFilterArgs(name string, fn FilterFunction, argsFn FilterArgsFunction, value *Value, args *Args) (*Value, error) {
+	if args == nil {
+		args = emptyArgs
+	}
+	if value == nil {
+		value = valueNil
+	}
+	if argsFn != nil {
+		return argsFn(value, args)
+	}
+	if fn == nil {
+		return nil, &Error{
+			Sender:    "applyfilter",
+			OrigError: fmt.Errorf("filter with name '%s' not found", name),
+		}
+	}
+	if len(args.args)+len(args.kwArgs) > 1 {
+		return nil, &Error{
+			Sender:    "applyfilter",
+			OrigError: ErrArgCount,
+		}
+	}
+	param := valueNil
+	if args.Len() > 0 {
+		param = args.Value(0)
+	}
+	for _, v := range args.kwArgs {
+		param = v
+	}
+	return fn(value, param)
+}
+
+// adaptFilterArgs returns fn as a FilterFunction. A non-nil param becomes the
+// only positional argument of fn.
+func adaptFilterArgs(set *TemplateSet, fn FilterArgsFunction) FilterFunction {
+	return func(in *Value, param *Value) (*Value, error) {
+		if param == nil || param.IsNil() {
+			return fn(in, NewArgs(set, nil))
+		}
+		return fn(in, NewArgs(set, nil, param))
+	}
+}
+
 type filterCall struct {
 	token *Token
 
 	name      string
+	canonical string // see TemplateSet.canonicalFilterName
 	parameter IEvaluator
 
 	filterFunc     FilterFunction
@@ -96,6 +204,12 @@ type filterCall struct {
 	strFilter      strFilterFunction
 	isEscape       bool
 	isAutoescaping bool
+
+	// filterArgsFunc replaces filterFunc for a filter registered with
+	// RegisterFilterArgs. args and namedArgs hold an argument list in brackets.
+	filterArgsFunc FilterArgsFunction
+	args           []IEvaluator
+	namedArgs      []namedCallArgument
 }
 
 // unescapedFilters are the variants of builtin filters that escape parts of
@@ -121,14 +235,20 @@ func (fc *filterCall) Execute(v *Value, ctx *ExecutionContext) (*Value, error) {
 	var param *Value
 	var err error
 
-	fn := fc.filterFunc
+	fn, argsFn := fc.filterFunc, fc.filterArgsFunc
 	replaced := ctx.template.set.isFilterReplaced(fc.name)
 	if replaced {
-		if latest, ok := ctx.template.set.getFilter(fc.name); ok {
-			fn = latest
+		if latest, latestArgs, ok := ctx.template.set.lookupFilter(fc.name); ok {
+			fn, argsFn = latest, latestArgs
 		}
 	} else if !ctx.escapesHTML() && fc.unescapedFunc != nil {
 		fn = fc.unescapedFunc
+	}
+	if argsFn != nil {
+		return fc.executeArgs(argsFn, v, ctx)
+	}
+	if len(fc.args)+len(fc.namedArgs) > 1 {
+		return nil, ctx.Error(fmt.Sprintf("Too many parameters for filter '%s'.", fc.name), fc.token)
 	}
 
 	// Without HTML autoescaping, built-in escaping filters must treat their input as trusted.
@@ -147,7 +267,7 @@ func (fc *filterCall) Execute(v *Value, ctx *ExecutionContext) (*Value, error) {
 		param = valueNil
 	}
 
-	filteredValue, err := ctx.applyFilter(fc.name, fn, in, param, fc.token)
+	filteredValue, err := ctx.applyFilter(fc.name, fc.canonical, fn, in, param, fc.token)
 	if err != nil {
 		return nil, updateErrorToken(err, ctx.template, fc.token)
 	}
@@ -166,6 +286,24 @@ func (ctx *ExecutionContext) trustedFilterResult(in, out *Value) *Value {
 		return out
 	}
 	return &Value{val: out.val}
+}
+
+// executeArgs evaluates the filter arguments and applies the filter fn to v.
+func (fc *filterCall) executeArgs(fn FilterArgsFunction, v *Value, ctx *ExecutionContext) (*Value, error) {
+	positional := fc.args
+	if positional == nil && fc.namedArgs == nil && fc.parameter != nil {
+		// The filter was called with the "name:argument" syntax.
+		positional = []IEvaluator{fc.parameter}
+	}
+	args, err := evaluateArgs(ctx, positional, fc.namedArgs)
+	if err != nil {
+		return nil, err
+	}
+	filteredValue, err := ctx.applyFilterArgs(fn, v, args, fc.token)
+	if err != nil {
+		return nil, updateErrorToken(err, ctx.template, fc.token)
+	}
+	return filteredValue, nil
 }
 
 // executeVal applies the filter to val, through a builtin fast path if there
@@ -236,7 +374,7 @@ func (fc *filterCall) executeSlow(val Value, ctx *ExecutionContext) (Value, erro
 	return *res, nil
 }
 
-// Filter = IDENT | IDENT ":" FilterArg | IDENT "|" Filter
+// Filter = IDENT | IDENT ":" FilterArg | IDENT "(" FilterArgs ")" | IDENT "|" Filter
 func (p *Parser) parseFilter() (*filterCall, error) {
 	identToken := p.MatchType(TokenIdentifier)
 
@@ -245,10 +383,12 @@ func (p *Parser) parseFilter() (*filterCall, error) {
 		return nil, p.Error("Filter name must be an identifier.", nil)
 	}
 
+	canonical := p.template.set.canonicalFilterName(identToken.Val)
 	filter := &filterCall{
 		token:          identToken,
 		name:           identToken.Val,
-		isAutoescaping: autoescapingFilters[identToken.Val],
+		canonical:      canonical,
+		isAutoescaping: autoescapingFilters[canonical],
 	}
 
 	// Check sandbox filter restriction
@@ -257,17 +397,18 @@ func (p *Parser) parseFilter() (*filterCall, error) {
 	}
 
 	// Get the appropriate filter function and bind it
-	filterFn, exists := p.template.set.getFilter(identToken.Val)
+	filterFn, filterArgsFn, exists := p.template.set.lookupFilter(identToken.Val)
 	if !exists {
 		return nil, p.Error(fmt.Sprintf("Filter '%s' does not exist.", identToken.Val), identToken)
 	}
 
 	filter.filterFunc = filterFn
-	if !p.template.set.isFilterReplaced(identToken.Val) {
-		filter.unescapedFunc = unescapedFilters[identToken.Val]
-		filter.valFilter = builtinValFilters[identToken.Val]
-		filter.strFilter = builtinStrFilters[identToken.Val]
-		filter.isEscape = identToken.Val == "escape" || identToken.Val == "e"
+	filter.filterArgsFunc = filterArgsFn
+	if filterFn != nil && !p.template.set.isFilterReplaced(identToken.Val) {
+		filter.unescapedFunc = unescapedFilters[canonical]
+		filter.valFilter = builtinValFilters[canonical]
+		filter.strFilter = builtinStrFilters[canonical]
+		filter.isEscape = canonical == "escape" || canonical == "e"
 	}
 
 	// Check for filter-argument (2 tokens needed: ':' ARG)
@@ -282,6 +423,28 @@ func (p *Parser) parseFilter() (*filterCall, error) {
 			return nil, err
 		}
 		filter.parameter = v
+	} else if p.Match(TokenSymbol, "(") != nil {
+		// A FilterFunction gets the only argument, positional or named, as its parameter.
+		var last IEvaluator
+		err := p.parseCallArguments(func(name string, expr IEvaluator) {
+			if name == "" {
+				filter.args = append(filter.args, expr)
+			} else {
+				filter.namedArgs = append(filter.namedArgs, namedCallArgument{name: name, value: expr})
+			}
+			last = expr
+		})
+		if err != nil {
+			return nil, err
+		}
+		// The filter can be replaced by one of the other kind after parsing, so
+		// the parameter is set for every filter.
+		switch n := len(filter.args) + len(filter.namedArgs); {
+		case n == 1:
+			filter.parameter = last
+		case n > 1 && filterFn != nil:
+			return nil, p.Error(fmt.Sprintf("Too many parameters for filter '%s'.", identToken.Val), identToken)
+		}
 	}
 
 	return filter, nil

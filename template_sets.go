@@ -6,6 +6,7 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"maps"
 	"os"
 	"strings"
 	"sync"
@@ -54,6 +55,8 @@ type TemplateSet struct {
 	// Per-set tag and filter registries (lazily initialized under configMu)
 	tags               map[string]*tag
 	filters            map[string]FilterFunction
+	filterArgs         map[string]FilterArgsFunction
+	filterAliases      map[string]string // alias name -> name of the aliased filter
 	customEscape       atomic.Pointer[FilterFunction]
 	replacedFilters    map[string]bool
 	hasReplacedFilters atomic.Bool
@@ -176,12 +179,54 @@ func (set *TemplateSet) getFilter(name string) (FilterFunction, bool) {
 	return fn, ok
 }
 
+// lookupFilter returns the filter called name; exactly one of fn and argsFn is
+// set if it exists.
+func (set *TemplateSet) lookupFilter(name string) (fn FilterFunction, argsFn FilterArgsFunction, ok bool) {
+	set.initOnce.Do(set.initBuiltins)
+	set.configMu.RLock()
+	defer set.configMu.RUnlock()
+	if fn, ok = set.filters[name]; ok {
+		return fn, nil, true
+	}
+	argsFn, ok = set.filterArgs[name]
+	return nil, argsFn, ok
+}
+
+// hasFilter reports whether a filter called name exists. The caller must hold configMu.
+func (set *TemplateSet) hasFilter(name string) bool {
+	if _, ok := set.filters[name]; ok {
+		return true
+	}
+	_, ok := set.filterArgs[name]
+	return ok
+}
+
 // initBuiltins copies the builtin tags and filters into this template set.
 // This is called lazily via initOnce to ensure builtinTags and builtinFilters
 // have been populated by init() functions before copying.
 func (set *TemplateSet) initBuiltins() {
 	set.tags = copyTags(builtinTags)
 	set.filters = copyFilters(builtinFilters)
+	set.filterArgs = copyFilterArgs(builtinFilterArgs)
+	set.filterAliases = maps.Clone(builtinFilterAliases)
+}
+
+// canonicalFilterName returns the name of the filter that the alias name
+// refers to, through other aliases too, or name if it is no alias. The
+// name-keyed rules of the builtin filters use this name, so that an alias gets
+// the escaping, sandbox and size limit rules of the filter it names.
+func (set *TemplateSet) canonicalFilterName(name string) string {
+	set.initOnce.Do(set.initBuiltins)
+	set.configMu.RLock()
+	defer set.configMu.RUnlock()
+
+	for {
+		target, ok := set.filterAliases[name]
+		if !ok {
+			return name
+		}
+		name = target
+	}
 }
 
 func (set *TemplateSet) resolveFilename(tpl *Template, path string) string {
@@ -227,7 +272,7 @@ func (set *TemplateSet) BanFilter(name string) error {
 	set.configMu.Lock()
 	defer set.configMu.Unlock()
 
-	if _, has := set.filters[name]; !has {
+	if !set.hasFilter(name) {
 		return fmt.Errorf("filter '%s' not found", name)
 	}
 	if set.firstTemplateCreated.Load() {
@@ -244,8 +289,22 @@ func (set *TemplateSet) BanFilter(name string) error {
 	case "e":
 		set.bannedFilters["escape"] = true
 	}
+	set.banFilterAliases()
 
 	return nil
+}
+
+// banFilterAliases bans each alias of a banned filter, also through other
+// aliases. The caller must hold configMu.
+func (set *TemplateSet) banFilterAliases() {
+	for alias := range set.filterAliases {
+		for target := set.filterAliases[alias]; target != ""; target = set.filterAliases[target] {
+			if set.bannedFilters[target] {
+				set.bannedFilters[alias] = true
+				break
+			}
+		}
+	}
 }
 
 // BanMethodCalls bans calling methods of context values, with or without
@@ -269,13 +328,29 @@ func (set *TemplateSet) RegisterFilter(name string, fn FilterFunction) error {
 	set.configMu.Lock()
 	defer set.configMu.Unlock()
 
-	if _, existing := set.filters[name]; existing {
+	if set.hasFilter(name) {
 		return fmt.Errorf("filter with name '%s' is already registered", name)
 	}
 	if fn == nil {
 		return errors.New("filter function must not be nil")
 	}
 	set.filters[name] = fn
+	return nil
+}
+
+// RegisterFilterArgs registers a new Jinja2-style filter for this template set.
+func (set *TemplateSet) RegisterFilterArgs(name string, fn FilterArgsFunction) error {
+	set.initOnce.Do(set.initBuiltins)
+	set.configMu.Lock()
+	defer set.configMu.Unlock()
+
+	if set.hasFilter(name) {
+		return fmt.Errorf("filter with name '%s' is already registered", name)
+	}
+	if fn == nil {
+		return errors.New("filter function must not be nil")
+	}
+	set.filterArgs[name] = fn
 	return nil
 }
 
@@ -287,27 +362,54 @@ func (set *TemplateSet) SetAutoescape(v bool) {
 // ReplaceFilter replaces an already registered filter in this template set.
 // Use this function with caution since it allows you to change existing filter behaviour.
 func (set *TemplateSet) ReplaceFilter(name string, fn FilterFunction) error {
+	if fn == nil {
+		return errors.New("filter function must not be nil")
+	}
+	return set.replaceFilter(name, fn, nil)
+}
+
+// ReplaceFilterArgs replaces an already registered filter in this template set
+// with a Jinja2-style filter.
+// Use this function with caution since it allows you to change existing filter behaviour.
+func (set *TemplateSet) ReplaceFilterArgs(name string, fn FilterArgsFunction) error {
+	if fn == nil {
+		return errors.New("filter function must not be nil")
+	}
+	return set.replaceFilter(name, nil, fn)
+}
+
+// replaceFilter replaces the filter called name with fn or argsFn, whichever
+// is not nil.
+func (set *TemplateSet) replaceFilter(name string, fn FilterFunction, argsFn FilterArgsFunction) error {
 	set.initOnce.Do(set.initBuiltins)
 	set.configMu.Lock()
 	defer set.configMu.Unlock()
 
-	if _, existing := set.filters[name]; !existing {
+	if !set.hasFilter(name) {
 		return fmt.Errorf("filter with name '%s' does not exist (therefore cannot be overridden)", name)
 	}
-	if fn == nil {
-		return errors.New("filter function must not be nil")
+	names := []string{name}
+	if name == "escape" {
+		// Keep the "e" alias in sync with "escape".
+		names = append(names, "e")
+		escapeFn := fn
+		if escapeFn == nil {
+			escapeFn = adaptFilterArgs(set, argsFn)
+		}
+		set.customEscape.Store(&escapeFn)
 	}
-	set.filters[name] = fn
 	if set.replacedFilters == nil {
 		set.replacedFilters = make(map[string]bool)
 	}
-	set.replacedFilters[name] = true
-	if name == "escape" {
-		fnCopy := fn
-		set.customEscape.Store(&fnCopy)
-		// Keep the "e" alias in sync with "escape".
-		set.filters["e"] = fn
-		set.replacedFilters["e"] = true
+	for _, n := range names {
+		if fn != nil {
+			set.filters[n] = fn
+			delete(set.filterArgs, n)
+		} else {
+			set.filterArgs[n] = argsFn
+			delete(set.filters, n)
+		}
+		set.replacedFilters[n] = true
 	}
 	set.hasReplacedFilters.Store(true)
 	return nil
@@ -366,7 +468,7 @@ func (set *TemplateSet) ReplaceTag(name string, parserFn TagParser) error {
 // This checks the set's filter registry, which initially contains copies of all builtin filters
 // plus any filters registered via RegisterFilter.
 func (set *TemplateSet) FilterExists(name string) bool {
-	_, existing := set.getFilter(name)
+	_, _, existing := set.lookupFilter(name)
 	return existing
 }
 
@@ -383,7 +485,10 @@ func (set *TemplateSet) TagExists(name string) bool {
 // This is useful for applying set-specific filters, including any custom filters
 // registered with RegisterFilter or replaced with ReplaceFilter.
 func (set *TemplateSet) ApplyFilter(name string, value *Value, param *Value) (*Value, error) {
-	fn, existing := set.getFilter(name)
+	fn, argsFn, existing := set.lookupFilter(name)
+	if argsFn != nil {
+		fn = adaptFilterArgs(set, argsFn)
+	}
 	if !existing {
 		return nil, &Error{
 			Sender:    "applyfilter",
@@ -405,6 +510,24 @@ func (set *TemplateSet) ApplyFilter(name string, value *Value, param *Value) (*V
 // This uses the template set's filter registry.
 func (set *TemplateSet) MustApplyFilter(name string, value *Value, param *Value) *Value {
 	val, err := set.ApplyFilter(name, value, param)
+	if err != nil {
+		panic(err)
+	}
+	return val
+}
+
+// ApplyFilterArgs applies a filter registered in this template set to a given
+// value using the given arguments. Returns a *pongo2.Value or an error.
+// A filter registered with RegisterFilter takes at most one argument.
+func (set *TemplateSet) ApplyFilterArgs(name string, value *Value, args *Args) (*Value, error) {
+	fn, argsFn, _ := set.lookupFilter(name)
+	return applyFilterArgs(name, fn, argsFn, value, args)
+}
+
+// MustApplyFilterArgs behaves like ApplyFilterArgs, but panics on an error.
+// This uses the template set's filter registry.
+func (set *TemplateSet) MustApplyFilterArgs(name string, value *Value, args *Args) *Value {
+	val, err := set.ApplyFilterArgs(name, value, args)
 	if err != nil {
 		panic(err)
 	}

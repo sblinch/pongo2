@@ -8,6 +8,7 @@ import (
 // nodeFilterCall represents a single filter call with its name and optional parameter.
 type nodeFilterCall struct {
 	name      string
+	canonical string // see TemplateSet.canonicalFilterName
 	paramExpr IEvaluator
 }
 
@@ -90,21 +91,21 @@ func (node *tagFilterNode) Execute(ctx *ExecutionContext, writer TemplateWriter)
 			param = valueNil
 		}
 		in := value
-		trusted := !ctx.escapesHTML() && autoescapingFilters[call.name] && !ctx.template.set.isFilterReplaced(call.name)
+		trusted := !ctx.escapesHTML() && autoescapingFilters[call.canonical] && !ctx.template.set.isFilterReplaced(call.name)
 		if trusted && !in.safe {
 			in = &Value{val: in.val, safe: true}
 		}
 		var fn FilterFunction = func(in, param *Value) (*Value, error) {
-			unescaped := unescapedFilters[call.name]
+			unescaped := unescapedFilters[call.canonical]
 			if unescaped != nil && !ctx.escapesHTML() && !ctx.template.set.isFilterReplaced(call.name) {
 				return unescaped(in, param)
 			}
 			return ctx.template.set.ApplyFilter(call.name, in, param)
 		}
-		if bodySafeFilters[call.name] && !ctx.template.set.isFilterReplaced(call.name) {
+		if bodySafeFilters[call.canonical] && !ctx.template.set.isFilterReplaced(call.name) {
 			fn = preserveSafety(fn)
 		}
-		out, err := ctx.applyFilter(call.name, fn, in, param, node.position)
+		out, err := ctx.applyFilter(call.name, call.canonical, fn, in, param, node.position)
 		if err != nil {
 			return ctx.Error(err.Error(), node.position)
 		}
@@ -149,6 +150,7 @@ func tagFilterParser(doc *Parser, start *Token, arguments *Parser) (INodeTag, er
 			return nil, arguments.Error("Expected a filter name (identifier).", nil)
 		}
 		filterCall.name = nameToken.Val
+		filterCall.canonical = doc.template.set.canonicalFilterName(nameToken.Val)
 
 		// Check sandbox filter restriction
 		if doc.template.set.isFilterBanned(nameToken.Val) {

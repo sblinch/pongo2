@@ -3,6 +3,7 @@ package pongo2
 import (
 	"fmt"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -1311,7 +1312,14 @@ variableLoop:
 			} else {
 				part.isFunctionCall = true
 			}
-			if err := p.parseCallArguments(part); err != nil {
+			err := p.parseCallArguments(func(name string, expr IEvaluator) {
+				if name == "" {
+					part.callingArgs = append(part.callingArgs, expr)
+				} else {
+					part.namedArgs = append(part.namedArgs, namedCallArgument{name: name, value: expr})
+				}
+			})
+			if err != nil {
 				return nil, err
 			}
 			// We're done parsing the function call, next variable part
@@ -1325,15 +1333,36 @@ variableLoop:
 	return resolver, nil
 }
 
-// parseCallArguments parses the comma-separated arguments of a function call
-// into part, up to and including the closing bracket.
-func (p *Parser) parseCallArguments(part *variablePart) error {
+// parseCallArguments parses the comma-separated arguments of a call up to and
+// including the closing bracket, and passes each one to add. The name of a
+// positional argument is empty; named arguments must come last, like in Jinja2.
+func (p *Parser) parseCallArguments(add func(name string, expr IEvaluator)) error {
+	var names []string
 	for p.Match(TokenSymbol, ")") == nil {
 		if p.Remaining() == 0 {
 			return p.Error("Unexpected EOF, expected function call argument list.", p.lastToken)
 		}
-		if err := p.parseCallArgument(part); err != nil {
-			return err
+		nameToken := p.PeekType(TokenIdentifier)
+		if nameToken == nil || p.PeekN(1, TokenSymbol, "=") == nil {
+			if len(names) > 0 {
+				return p.Error("Positional argument after named argument.", nil)
+			}
+			expr, err := p.ParseExpression()
+			if err != nil {
+				return err
+			}
+			add("", expr)
+		} else {
+			if slices.Contains(names, nameToken.Val) {
+				return p.Error(fmt.Sprintf("Named argument '%s' given more than once.", nameToken.Val), nameToken)
+			}
+			names = append(names, nameToken.Val)
+			p.ConsumeN(2)
+			expr, err := p.ParseExpression()
+			if err != nil {
+				return err
+			}
+			add(nameToken.Val, expr)
 		}
 		if p.Match(TokenSymbol, ")") != nil {
 			return nil
@@ -1342,35 +1371,6 @@ func (p *Parser) parseCallArguments(part *variablePart) error {
 			return p.Error("Missing comma or closing bracket after argument.", nil)
 		}
 	}
-	return nil
-}
-
-// parseCallArgument parses one positional or name=value argument of a
-// function call into part; named arguments must come last, like in Jinja2.
-func (p *Parser) parseCallArgument(part *variablePart) error {
-	nameToken := p.PeekType(TokenIdentifier)
-	if nameToken == nil || p.PeekN(1, TokenSymbol, "=") == nil {
-		if len(part.namedArgs) > 0 {
-			return p.Error("Positional argument after named argument.", nil)
-		}
-		expr, err := p.ParseExpression()
-		if err != nil {
-			return err
-		}
-		part.callingArgs = append(part.callingArgs, expr)
-		return nil
-	}
-	for _, arg := range part.namedArgs {
-		if arg.name == nameToken.Val {
-			return p.Error(fmt.Sprintf("Named argument '%s' given more than once.", nameToken.Val), nameToken)
-		}
-	}
-	p.ConsumeN(2)
-	expr, err := p.ParseExpression()
-	if err != nil {
-		return err
-	}
-	part.namedArgs = append(part.namedArgs, namedCallArgument{name: nameToken.Val, value: expr})
 	return nil
 }
 

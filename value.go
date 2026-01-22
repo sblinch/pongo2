@@ -1607,9 +1607,12 @@ func (ctx *ExecutionContext) autoescapeFunc() (FilterFunction, error) {
 	if name == "escape" {
 		return ctx.template.set.getCustomEscape(), nil
 	}
-	fn, ok := ctx.template.set.getFilter(name)
+	fn, argsFn, ok := ctx.template.set.lookupFilter(name)
 	if !ok {
 		return nil, ctx.Error(fmt.Sprintf("Autoescape filter '%s' not found.", name), nil)
+	}
+	if argsFn != nil {
+		return adaptFilterArgs(ctx.template.set, argsFn), nil
 	}
 	return fn, nil
 }

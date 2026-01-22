@@ -407,17 +407,18 @@ func estimateUnorderedList(size int, v reflect.Value, limit, depth int) int {
 }
 
 // applyFilter applies the filter fn named name to in and param, keeping the
-// value it creates within the render's value size limit.
-func (ctx *ExecutionContext) applyFilter(name string, fn FilterFunction, in, param *Value, token *Token) (*Value, error) {
-	if name == "urlize" && param != nil && param.IsBool() && !param.Bool() &&
-		!ctx.template.set.isFilterReplaced("urlize") &&
+// value it creates within the render's value size limit. canonical is the
+// name that the rules of the builtin filters use (see canonicalFilterName).
+func (ctx *ExecutionContext) applyFilter(name, canonical string, fn FilterFunction, in, param *Value, token *Token) (*Value, error) {
+	if canonical == "urlize" && param != nil && param.IsBool() && !param.Bool() &&
+		!ctx.template.set.isFilterReplaced(name) &&
 		(ctx.template.set.isFilterBanned("safe") || ctx.template.set.isTagBanned("autoescape")) {
 		return nil, ctx.Error("disabling escaping in filter 'urlize' is not allowed (sandbox restriction active)", token)
 	}
 	if ctx.render.limits.MaxValueBytes <= 0 {
 		return fn(in, param)
 	}
-	if estimate, ok := filterOutputEstimates[name]; ok {
+	if estimate, ok := filterOutputEstimates[canonical]; ok {
 		if err := ctx.checkValueBytes(estimate(in, param, ctx.render.limits.MaxValueBytes, ctx.escapesHTML()), token); err != nil {
 			return nil, err
 		}
@@ -426,13 +427,28 @@ func (ctx *ExecutionContext) applyFilter(name string, fn FilterFunction, in, par
 	if err != nil || out == nil {
 		return out, err
 	}
+	return out, ctx.checkFilterOutput(out, token)
+}
+
+// applyFilterArgs calls the filter fn with args and checks the value it
+// creates against the value size limit.
+func (ctx *ExecutionContext) applyFilterArgs(fn FilterArgsFunction, in *Value, args *Args, token *Token) (*Value, error) {
+	out, err := fn(in, args)
+	if err != nil || out == nil || ctx.render.limits.MaxValueBytes <= 0 {
+		return out, err
+	}
+	return out, ctx.checkFilterOutput(out, token)
+}
+
+// checkFilterOutput checks the value a filter created against the value size limit.
+func (ctx *ExecutionContext) checkFilterOutput(out *Value, token *Token) error {
 	if out.IsString() {
-		return out, ctx.checkValueBytes(len(out.String()), token)
+		return ctx.checkValueBytes(len(out.String()), token)
 	}
 	if out.IsSliceOrArray() {
-		return out, ctx.checkListBytes(out.getResolvedValue(), token)
+		return ctx.checkListBytes(out.getResolvedValue(), token)
 	}
-	return out, nil
+	return nil
 }
 
 // limitedWriter counts the bytes written through it against the render's
