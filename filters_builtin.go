@@ -361,6 +361,9 @@ func init() {
 const ellipsis = "…"
 
 func filterTruncatecharsHelper(s string, newLen int) string {
+	if utf8.RuneCountInString(s) <= newLen {
+		return s
+	}
 	runes := []rune(s)
 	if len(runes) == 0 {
 		return ""
@@ -373,7 +376,7 @@ func filterTruncatecharsHelper(s string, newLen int) string {
 		// Django returns just the ellipsis for length <= 0
 		return ellipsis
 	}
-	return string(runes)
+	return s
 }
 
 // countHTMLTextRunes counts the number of text runes (non-tag characters)
@@ -694,7 +697,7 @@ func filterTruncatewords(in *Value, param *Value) (*Value, error) {
 	words := strings.Fields(in.String())
 	n := param.Integer()
 	if n <= 0 {
-		return AsValue(""), nil
+		return valueEmpty, nil
 	}
 	nlen := min(len(words), n)
 	out := make([]string, 0, nlen)
@@ -2652,7 +2655,7 @@ var reTitleDigit = regexp.MustCompile(`(\d)(\p{Lu})`)
 // Output: "It's A Test"
 func filterTitle(in *Value, param *Value) (*Value, error) {
 	if !in.IsString() {
-		return AsValue(""), nil
+		return valueEmpty, nil
 	}
 	s := in.String()
 

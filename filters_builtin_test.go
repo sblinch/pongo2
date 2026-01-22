@@ -3121,6 +3121,20 @@ func TestFilterTruncatecharsZero(t *testing.T) {
 	}
 }
 
+// TestFilterTruncatecharsNoAllocWhenShort tests that truncatechars returns a
+// string that fits without an allocation.
+func TestFilterTruncatecharsNoAllocWhenShort(t *testing.T) {
+	s := strings.Repeat("héllo ", 20)
+	allocs := testing.AllocsPerRun(100, func() {
+		if got := filterTruncatecharsHelper(s, 120); got != s {
+			t.Fatalf("got %q, want %q", got, s)
+		}
+	})
+	if allocs != 0 {
+		t.Errorf("got %v allocations, want 0", allocs)
+	}
+}
+
 // TestFilterTruncatecharsLengthOne tests truncatechars with length = 1
 func TestFilterTruncatecharsLengthOne(t *testing.T) {
 	result, err := filterTruncatechars(AsValue("hello"), AsValue(1))
