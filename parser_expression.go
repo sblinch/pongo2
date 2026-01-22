@@ -726,6 +726,9 @@ func (p *Parser) parseRelationalExpression() (IEvaluator, error) {
 	if err != nil {
 		return nil, err
 	}
+	if p.Match(TokenKeyword, "is") != nil {
+		return p.parseTest(expr1)
+	}
 
 	var links []relLink
 	for {

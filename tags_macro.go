@@ -140,7 +140,7 @@ func (node *tagMacroNode) callNested(callCtx, defCtx *ExecutionContext, scope ma
 	ok := callCtx.enterNested()
 	defer callCtx.leaveNested()
 	if !ok {
-		return nil, callCtx.Error(fmt.Sprintf("maximum recursive macro call depth reached (max is %v)", maxRenderDepth), node.position)
+		return nil, callCtx.stopError(fmt.Errorf("maximum recursive macro call depth reached (max is %v)", maxRenderDepth), node.position)
 	}
 	return node.call(callCtx, defCtx, scope, args, named)
 }

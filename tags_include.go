@@ -98,7 +98,7 @@ func (node *tagIncludeNode) Execute(ctx *ExecutionContext, writer TemplateWriter
 	ok := ctx.enterNested()
 	defer ctx.leaveNested()
 	if !ok {
-		return ctx.Error(fmt.Sprintf("maximum include depth reached (max is %v)", maxRenderDepth), nil)
+		return ctx.stopError(fmt.Errorf("maximum include depth reached (max is %v)", maxRenderDepth), nil)
 	}
 
 	includedTpl := node.tpl

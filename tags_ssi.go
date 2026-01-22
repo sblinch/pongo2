@@ -44,7 +44,7 @@ func (node *tagSSINode) Execute(ctx *ExecutionContext, writer TemplateWriter) er
 		ok := ctx.enterNested()
 		defer ctx.leaveNested()
 		if !ok {
-			return ctx.Error(fmt.Sprintf("maximum ssi nesting depth reached (max is %v)", maxRenderDepth), node.position)
+			return ctx.stopError(fmt.Errorf("maximum ssi nesting depth reached (max is %v)", maxRenderDepth), node.position)
 		}
 
 		// Execute the template within the current context

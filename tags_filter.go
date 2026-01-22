@@ -107,7 +107,7 @@ func (node *tagFilterNode) Execute(ctx *ExecutionContext, writer TemplateWriter)
 		}
 		out, err := ctx.applyFilter(call.name, call.canonical, fn, in, param, node.position)
 		if err != nil {
-			return ctx.Error(err.Error(), node.position)
+			return ctx.OrigError(err, node.position)
 		}
 		if trusted {
 			out = ctx.trustedFilterResult(value, out)

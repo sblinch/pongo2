@@ -61,7 +61,30 @@ type renderState struct {
 
 // limitError returns the error for an exceeded render limit.
 func (ctx *ExecutionContext) limitError(format string, limit int, token *Token) error {
-	return ctx.Error("render limit exceeded: "+fmt.Sprintf(format, limit), token)
+	return ctx.stopError(errors.New("render limit exceeded: "+fmt.Sprintf(format, limit)), token)
+}
+
+// renderStopError is the error of a check that stops the whole render: an
+// exceeded limit, nesting deeper than maxRenderDepth, or a canceled render.
+// Expressions that treat an error as a failed lookup (such as the "defined"
+// test) pass it on.
+type renderStopError struct {
+	err error
+}
+
+func (e *renderStopError) Error() string { return e.err.Error() }
+
+func (e *renderStopError) Unwrap() error { return e.err }
+
+// stopError returns an execution error that stops the render (see renderStopError).
+func (ctx *ExecutionContext) stopError(err error, token *Token) error {
+	return ctx.OrigError(&renderStopError{err: err}, token)
+}
+
+// stopsRender reports whether err stops the render (see renderStopError).
+func stopsRender(err error) bool {
+	var stop *renderStopError
+	return errors.As(err, &stop)
 }
 
 // countSteps counts n nodes or loop iterations against the render's step limit.
