@@ -379,8 +379,27 @@ func (tpl *Template) Evaluate(context Context) (interface{}, bool, error) {
 		return nil, false, err
 	}
 	defer releaseRootExecutionContext(ctx)
+	return parent.evaluateRoot(ctx)
+}
 
-	nodes := parent.root.Nodes
+// evaluateNested evaluates the template like Evaluate as part of the render of
+// outer, sharing its depth and limits. It uses the DeepResolve and autoescape
+// filter settings of outer.
+func (tpl *Template) evaluateNested(outer *ExecutionContext, context Context) (interface{}, bool, error) {
+	parent, ctx, err := tpl.newRootExecutionContext(context, outer.render, tpl.set.getAutoescape())
+	if err != nil {
+		return nil, false, err
+	}
+	defer releaseRootExecutionContext(ctx)
+	ctx.DeepResolve = outer.DeepResolve
+	ctx.autoescapeFilter = outer.autoescapeFilter
+	return parent.evaluateRoot(ctx)
+}
+
+// evaluateRoot evaluates the root document of tpl in ctx. A single node gives
+// its value; more nodes give a slice of their values and multinode is true.
+func (tpl *Template) evaluateRoot(ctx *ExecutionContext) (interface{}, bool, error) {
+	nodes := tpl.root.Nodes
 	if err := ctx.countSteps(len(nodes)); err != nil {
 		return nil, false, err
 	}

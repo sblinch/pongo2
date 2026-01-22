@@ -92,6 +92,14 @@ type ExecutionContext struct {
 	// The |safe filter bypasses escaping.
 	Autoescape bool
 
+	// If this is set to true, variables that resolve to *Template or string values
+	// containing template tags are further resolved.
+	DeepResolve bool
+
+	// autoescapeFilter is the name of the filter that escapes output while
+	// Autoescape is on (see Options.AutoescapeFilter).
+	autoescapeFilter string
+
 	// User-provided data from Execute(). Treat as READ-ONLY to avoid side effects.
 	Public Context
 
@@ -155,6 +163,9 @@ func newExecutionContext(tpl *Template, ctx Context) *ExecutionContext {
 		Shared:     make(Context),
 		Autoescape: tpl.set.getAutoescape(),
 		tagState:   make(map[any]any),
+
+		DeepResolve:      tpl.Options.DeepResolve,
+		autoescapeFilter: tpl.Options.AutoescapeFilter,
 	}
 	ec.root = ec
 	ec.renderVal = renderState{limits: tpl.set.getLimits()}
@@ -169,6 +180,8 @@ func acquireRootExecutionContext(tpl *Template, public Context, render *renderSt
 	ctx.template = tpl
 	ctx.root = ctx
 	ctx.Autoescape = tpl.set.getAutoescape()
+	ctx.DeepResolve = tpl.Options.DeepResolve
+	ctx.autoescapeFilter = tpl.Options.AutoescapeFilter
 	ctx.Public = public
 	ctx.Private["pongo2"] = pongo2MetaContext
 	if render != nil {
@@ -223,6 +236,8 @@ func acquireChildExecutionContext(parent *ExecutionContext) *ExecutionContext {
 	}
 	ctx.render = parent.render
 	ctx.Autoescape = parent.Autoescape
+	ctx.DeepResolve = parent.DeepResolve
+	ctx.autoescapeFilter = parent.autoescapeFilter
 	ctx.Public = parent.Public
 	ctx.Shared = parent.Shared
 	ctx.tagState = parent.tagState
@@ -263,6 +278,9 @@ func NewChildExecutionContext(parent *ExecutionContext) *ExecutionContext {
 		Autoescape: parent.Autoescape,
 		tagState:   parent.tagState,
 		render:     parent.render,
+
+		DeepResolve:      parent.DeepResolve,
+		autoescapeFilter: parent.autoescapeFilter,
 	}
 	newctx.Shared = parent.Shared
 
@@ -283,14 +301,14 @@ func (ctx *ExecutionContext) stateMap() map[any]any {
 	return target.tagState
 }
 
-// enterNested counts a macro call or include into the render's nesting depth
-// and reports whether the depth is still within maxRenderDepth.
+// enterNested counts a macro call, include or deeply resolved template into the
+// render's nesting depth and reports whether the depth is still within maxRenderDepth.
 func (ctx *ExecutionContext) enterNested() bool {
 	ctx.render.depth++
 	return ctx.render.depth <= maxRenderDepth
 }
 
-// leaveNested undoes enterNested once the macro call or include returns.
+// leaveNested undoes enterNested once the nested part returns.
 func (ctx *ExecutionContext) leaveNested() {
 	ctx.render.depth--
 }

@@ -1590,20 +1590,20 @@ func writeEscapedHTML(writer TemplateWriter, s string) error {
 // escapesOutput reports whether output is escaped: autoescape is on and
 // Options.AutoescapeFilter names a filter. An empty name turns escaping off.
 func (ctx *ExecutionContext) escapesOutput() bool {
-	return ctx.Autoescape && ctx.template.Options.AutoescapeFilter != ""
+	return ctx.Autoescape && ctx.autoescapeFilter != ""
 }
 
 // escapesHTML reports whether output is escaped by the "escape" filter. Only
 // then do the builtin filters in autoescapingFilters and unescapedFilters
 // escape their input; another autoescape filter escapes the final value only.
 func (ctx *ExecutionContext) escapesHTML() bool {
-	return ctx.Autoescape && ctx.template.Options.AutoescapeFilter == "escape"
+	return ctx.Autoescape && ctx.autoescapeFilter == "escape"
 }
 
 // autoescapeFunc returns the filter that escapes output while escapesOutput
 // reports true, or nil if the builtin HTML escaping applies.
 func (ctx *ExecutionContext) autoescapeFunc() (FilterFunction, error) {
-	name := ctx.template.Options.AutoescapeFilter
+	name := ctx.autoescapeFilter
 	if name == "escape" {
 		return ctx.template.set.getCustomEscape(), nil
 	}
