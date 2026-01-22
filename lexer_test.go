@@ -91,6 +91,29 @@ func TestLexerErrorsAndTokenString(t *testing.T) {
 		}
 	})
 
+	t.Run("unknown escape sequence is kept unchanged", func(t *testing.T) {
+		tokens, err := lex("<string>", `{{ "a\db\n" }}`)
+		if err != nil {
+			t.Fatalf("lex: %v", err)
+		}
+		var got []string
+		for _, tok := range tokens {
+			if tok.Typ == TokenString {
+				got = append(got, tok.Val)
+			}
+		}
+		if len(got) != 1 || got[0] != "a\\db\n" {
+			t.Errorf("got string tokens %q, want [%q]", got, "a\\db\n")
+		}
+	})
+
+	t.Run("backslash before newline reports newline in string", func(t *testing.T) {
+		_, err := lex("<string>", "{{ \"a\\\n\" }}")
+		if err == nil || !strings.Contains(err.Error(), "Newline in string") {
+			t.Errorf("got %v, want newline in string error", err)
+		}
+	})
+
 	t.Run("Token.String preserves valid UTF-8 when truncating long multibyte strings", func(t *testing.T) {
 		tok := &Token{
 			Typ: TokenHTML,
