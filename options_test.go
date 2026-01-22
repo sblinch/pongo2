@@ -91,6 +91,15 @@ func TestOptionsAutoescapeFilter(t *testing.T) {
 		if want := "<B>|<b>,c|<B>|<B>|<B>|<B>"; out != want {
 			t.Errorf("got %q, want %q", out, want)
 		}
+
+		tpl, err = set.FromString(`{{ x }}`)
+		if err != nil {
+			t.Fatalf("FromString: %v", err)
+		}
+		got, _, err := tpl.Evaluate(pongo2.Context{"x": "<B>"})
+		if err != nil || got != "<B>" {
+			t.Errorf("Evaluate = %#v, %v, want %q", got, err, "<B>")
+		}
 	})
 
 	t.Run("unknown filter is an error", func(t *testing.T) {

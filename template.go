@@ -369,6 +369,57 @@ func (tpl *Template) newContextForExecution(context Context, render *renderState
 	return parent, ctx, nil
 }
 
+type IEvaluate interface {
+	Evaluate(ctx *ExecutionContext) (*Value, error)
+}
+
+func (tpl *Template) Evaluate(context Context) (interface{}, bool, error) {
+	parent, ctx, err := tpl.newRootExecutionContext(context, nil, tpl.set.getAutoescape())
+	if err != nil {
+		return nil, false, err
+	}
+	defer releaseRootExecutionContext(ctx)
+
+	nodes := parent.root.Nodes
+	if err := ctx.countSteps(len(nodes)); err != nil {
+		return nil, false, err
+	}
+
+	var sb strings.Builder
+	w := ctx.limitWriter(&sb)
+
+	var r []interface{}
+	multinode := len(nodes) > 1
+	if multinode {
+		r = make([]interface{}, 0, len(nodes))
+	}
+	for _, n := range nodes {
+		if e, ok := n.(IEvaluate); ok {
+			v, err := e.Evaluate(ctx)
+			if err != nil {
+				return nil, false, err
+			}
+			if multinode {
+				r = append(r, v.Interface())
+			} else {
+				return v.Interface(), false, nil
+			}
+		} else {
+			if err := n.Execute(ctx, w); err != nil {
+				return nil, false, err
+			}
+			if multinode {
+				r = append(r, sb.String())
+				sb.Reset()
+			} else {
+				return sb.String(), false, nil
+			}
+		}
+	}
+
+	return r, multinode, nil
+}
+
 // execute is the internal execution method that renders the template to a TemplateWriter.
 // It prepares the execution context and runs the root document node's Execute method.
 // This is the core execution path used by all public Execute* methods.
@@ -383,11 +434,24 @@ func (tpl *Template) executeInRender(context Context, writer TemplateWriter, ren
 }
 
 func (tpl *Template) executeInRenderWithAutoescape(context Context, writer TemplateWriter, render *renderState, autoescape bool) error {
-	parent, ctx, err := tpl.newContextForExecution(context, render)
+	parent, ctx, err := tpl.newRootExecutionContext(context, render, autoescape)
 	if err != nil {
 		return err
 	}
 	defer releaseRootExecutionContext(ctx)
+
+	// Run the selected document
+	return parent.root.Execute(ctx, writer)
+}
+
+// newRootExecutionContext prepares a run of tpl's whole inheritance chain. It
+// returns the root template of the chain and a context that the caller must
+// release with releaseRootExecutionContext.
+func (tpl *Template) newRootExecutionContext(context Context, render *renderState, autoescape bool) (*Template, *ExecutionContext, error) {
+	parent, ctx, err := tpl.newContextForExecution(context, render)
+	if err != nil {
+		return nil, nil, err
+	}
 	ctx.Autoescape = autoescape
 
 	// The root template registers its own macros while it runs; those of
@@ -396,13 +460,12 @@ func (tpl *Template) executeInRenderWithAutoescape(context Context, writer Templ
 	// clobber them when parent.root executes.
 	if tpl != parent {
 		if err := tpl.registerDefinitions(ctx, parent); err != nil {
-			return err
+			releaseRootExecutionContext(ctx)
+			return nil, nil, err
 		}
 		tpl.markOverriddenDefs(ctx, parent)
 	}
-
-	// Run the selected document
-	return parent.root.Execute(ctx, writer)
+	return parent, ctx, nil
 }
 
 func (tpl *Template) markOverriddenDefs(ctx *ExecutionContext, stop *Template) {

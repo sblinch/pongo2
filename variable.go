@@ -285,6 +285,20 @@ func (nv *nodeVariable) FilterApplied(name string) bool {
 	return nv.expr.FilterApplied(name)
 }
 
+func (nv *nodeVariable) Evaluate(ctx *ExecutionContext) (*Value, error) {
+	value, err := nv.expr.Evaluate(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if value == nil {
+		return valueNil, nil
+	}
+	if value.IsString() {
+		return autoescapeValue(ctx, value)
+	}
+	return value, nil
+}
+
 func (nv *nodeVariable) Execute(ctx *ExecutionContext, writer TemplateWriter) error {
 	if nv.filtered != nil {
 		return nv.filtered.writeTo(ctx, writer)

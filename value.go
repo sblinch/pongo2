@@ -279,6 +279,34 @@ func (v *Value) IsTemplate() bool {
 	return rv.IsValid() && rv.Type() == typeOfTemplate
 }
 
+func (v *Value) EvaluateTemplate(ctx Context) (*Value, error) {
+	val := v.val
+	var (
+		prev reflect.Value
+	)
+	for val.IsValid() {
+		switch val.Kind() {
+		case reflect.Interface, reflect.Ptr:
+			prev = val
+			val = val.Elem()
+		case reflect.Struct:
+			tpl, isTemplate := prev.Interface().(*Template)
+			if !isTemplate {
+				return AsValue(nil), nil
+			}
+			evaluated, _, err := tpl.Evaluate(ctx)
+			if err != nil {
+				return nil, err
+			}
+			return AsValue(evaluated), nil
+		default:
+			return AsValue(nil), nil
+		}
+	}
+
+	return AsValue(nil), nil
+}
+
 // String returns a string for the underlying value. If this value is not
 // of type string, pongo2 tries to convert it. Currently the following
 // types for underlying values are supported:
@@ -1584,6 +1612,22 @@ func (ctx *ExecutionContext) autoescapeFunc() (FilterFunction, error) {
 		return nil, ctx.Error(fmt.Sprintf("Autoescape filter '%s' not found.", name), nil)
 	}
 	return fn, nil
+}
+
+// autoescapeValue returns v escaped by the autoescape filter when output is
+// escaped and v is not marked safe. Otherwise it returns v.
+func autoescapeValue(ctx *ExecutionContext, v *Value) (*Value, error) {
+	if !ctx.escapesOutput() || v.isMarkedSafe() {
+		return v, nil
+	}
+	escape, err := ctx.autoescapeFunc()
+	if err != nil {
+		return nil, err
+	}
+	if escape != nil {
+		return escape(v, valueNil)
+	}
+	return AsSafeValue(htmlEscapeReplacer.Replace(v.String())), nil
 }
 
 // writeValue renders v directly to writer, applying the autoescape filter when
