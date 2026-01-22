@@ -1042,3 +1042,117 @@ func TestValueSafetyAndComparisons(t *testing.T) {
 		}
 	})
 }
+
+func TestValueHelpers(t *testing.T) {
+	t.Run("Int64 parses prefixes and clamps", func(t *testing.T) {
+		tests := []struct {
+			in   any
+			want int64
+		}{
+			{"0x1f", 31},
+			{"0b101", 5},
+			{"0o17", 15},
+			{"42", 42},
+			{"9007199254740993", 9007199254740993},
+			{"2.9", 2},
+			{"abc", 0},
+			{uint64(math.MaxUint64), math.MaxInt64},
+			{math.Inf(1), 0},
+			{1e300, math.MaxInt64},
+			{-1e300, math.MinInt64},
+		}
+		for _, tt := range tests {
+			if got := AsValue(tt.in).Int64(); got != tt.want {
+				t.Errorf("AsValue(%v).Int64() = %d, want %d", tt.in, got, tt.want)
+			}
+		}
+		if got := AsValue("0x1f").Integer(); got != 31 {
+			t.Errorf("Integer(0x1f) = %d, want 31", got)
+		}
+	})
+
+	t.Run("kind checks", func(t *testing.T) {
+		tpl, err := FromString("x")
+		if err != nil {
+			t.Fatalf("FromString: %v", err)
+		}
+		if !AsValue(tpl).IsTemplate() || !AsValue(tpl).IsString() || !AsValue(tpl).IsScalar() {
+			t.Error("a *Template value must be a template, a string and a scalar")
+		}
+		if AsValue(nil).IsTemplate() || AsValue(struct{}{}).IsScalar() {
+			t.Error("nil is not a template and a plain struct is not a scalar")
+		}
+		if !AsValue(int64(1)).Is64BitInteger() || AsValue(int32(1)).Is64BitInteger() {
+			t.Error("Is64BitInteger must accept only int64/uint64")
+		}
+		if !AsValue("s").IsIterable() || !AsValue(map[string]int{}).IsIterable() || AsValue(1).IsIterable() {
+			t.Error("IsIterable must accept strings and maps, not integers")
+		}
+	})
+
+	t.Run("element access", func(t *testing.T) {
+		v := AsValue(map[string]any{"a": map[string]any{"b": 7}})
+		if got := v.Attribute("a.b").Integer(); got != 7 {
+			t.Errorf("Attribute(a.b) = %d, want 7", got)
+		}
+		if !v.Attribute("a.x.y").IsNil() || !AsValue(1).Element("a").IsNil() {
+			t.Error("a missing key or a non-map must give a nil value")
+		}
+		m := map[string]int{"a": 1}
+		AsValue(m).SetElement("b", AsValue(2))
+		if m["b"] != 2 {
+			t.Errorf("SetElement did not set the key: %v", m)
+		}
+		s := []int{1, 2}
+		AsValue(s).SetIndex(1, AsValue(5))
+		if s[1] != 5 {
+			t.Errorf("SetIndex did not set the item: %v", s)
+		}
+	})
+
+	t.Run("Map", func(t *testing.T) {
+		double := func(_, _ int, key, value *Value) (*Value, *Value, error) {
+			return key, AsValue(value.Integer() * 2), nil
+		}
+		out, err := AsValue([]int{1, 2, 3}).Map(double)
+		if err != nil || out.Len() != 3 || out.Index(2).Integer() != 6 {
+			t.Errorf("slice Map = %v, %v", out.Interface(), err)
+		}
+		out, err = AsValue(map[string]int{"a": 1}).Map(double)
+		if err != nil || out.Attribute("a").Integer() != 2 {
+			t.Errorf("map Map = %v, %v", out.Interface(), err)
+		}
+	})
+
+	t.Run("ShallowCopy", func(t *testing.T) {
+		m := map[string]int{"a": 1}
+		c := AsValue(m).ShallowCopy()
+		c.SetElement("a", AsValue(2))
+		if m["a"] != 1 || c.Attribute("a").Integer() != 2 {
+			t.Errorf("ShallowCopy shares the map: original %v, copy %v", m, c.Interface())
+		}
+	})
+
+	t.Run("Compare", func(t *testing.T) {
+		early := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
+		tests := []struct {
+			a, b any
+			want int
+		}{
+			{1, 2, -1},
+			{2.5, 1.5, 1},
+			{true, false, 1},
+			{early, early.Add(time.Hour), -1},
+			{"b", "a", 1},
+			{"a", "a", 0},
+		}
+		for _, tt := range tests {
+			if got := AsValue(tt.a).Compare(AsValue(tt.b)); got != tt.want {
+				t.Errorf("Compare(%v, %v) = %d, want %d", tt.a, tt.b, got, tt.want)
+			}
+		}
+		if got := AsValue("A").CompareCaseFold(AsValue("a")); got != 0 {
+			t.Errorf("CompareCaseFold(A, a) = %d, want 0", got)
+		}
+	})
+}
