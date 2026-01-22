@@ -816,14 +816,77 @@ func exportedFieldByName(v reflect.Value, name string) reflect.Value {
 	return exportedField(v, sf)
 }
 
-// exportedFieldByFoldedName is like exportedFieldByName, but the name matches
-// field names under Unicode case folding.
-func exportedFieldByFoldedName(v reflect.Value, name string) reflect.Value {
-	sf, ok := v.Type().FieldByNameFunc(foldedExportedName(name))
+// variableFieldByName returns the field of struct v that a template variable
+// part name refers to (see variableStructField), or the zero Value.
+func variableFieldByName(v reflect.Value, name string, ignoreCase bool) reflect.Value {
+	sf, _, ok := variableStructField(v.Type(), name, ignoreCase)
 	if !ok {
 		return reflect.Value{}
 	}
 	return exportedField(v, sf)
+}
+
+// variableStructField finds the exported field name of struct type t: first by
+// exact name, then (if ignoreCase is true) ignoring case. Each search uses Go's
+// rules for promoted fields, and then it searches the embedded structs depth
+// first in declaration order, so a name that more embedded structs have
+// resolves to the first one. folded reports that the field was found by
+// ignoring case.
+func variableStructField(t reflect.Type, name string, ignoreCase bool) (sf reflect.StructField, folded, ok bool) {
+	if sf, ok := searchStructField(t, name, false); ok {
+		return sf, false, true
+	}
+	if ignoreCase {
+		if sf, ok := searchStructField(t, name, true); ok {
+			return sf, true, true
+		}
+	}
+	return reflect.StructField{}, false, false
+}
+
+// searchStructField does one search of variableStructField. If fold is true,
+// it compares names under Unicode case folding.
+func searchStructField(t reflect.Type, name string, fold bool) (reflect.StructField, bool) {
+	if sf, ok := promotedStructField(t, name, fold); ok {
+		return sf, true
+	}
+	return embeddedStructField(t, name, fold, map[reflect.Type]bool{t: true})
+}
+
+// promotedStructField finds the exported field name of struct type t by Go's
+// rules. If fold is true, it compares names under Unicode case folding.
+func promotedStructField(t reflect.Type, name string, fold bool) (reflect.StructField, bool) {
+	if fold {
+		return t.FieldByNameFunc(foldedExportedName(name))
+	}
+	sf, ok := t.FieldByName(name)
+	return sf, ok && sf.IsExported()
+}
+
+// embeddedStructField does the depth-first search of searchStructField in the
+// structs embedded in t. seen holds the struct types already searched, so a
+// type that embeds a pointer to itself cannot cause an infinite loop.
+func embeddedStructField(t reflect.Type, name string, fold bool, seen map[reflect.Type]bool) (reflect.StructField, bool) {
+	for i := range t.NumField() {
+		embedded := t.Field(i)
+		et := embedded.Type
+		if et.Kind() == reflect.Pointer {
+			et = et.Elem()
+		}
+		if !embedded.Anonymous || et.Kind() != reflect.Struct || seen[et] {
+			continue
+		}
+		seen[et] = true
+		sf, ok := promotedStructField(et, name, fold)
+		if !ok {
+			sf, ok = embeddedStructField(et, name, fold, seen)
+		}
+		if ok {
+			sf.Index = append([]int{i}, sf.Index...)
+			return sf, true
+		}
+	}
+	return reflect.StructField{}, false
 }
 
 // exportedField returns the field sf of struct v, or the zero Value if the

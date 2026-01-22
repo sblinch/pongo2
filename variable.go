@@ -613,16 +613,11 @@ func (vr *variableResolver) resolveNextPart(
 		}
 
 		if current.Kind() == reflect.Struct {
-			sf, ok := current.Type().FieldByName(part.s)
-			folded := false
-			if (!ok || !sf.IsExported()) && ctx.IgnoreVariableCase {
-				sf, ok = current.Type().FieldByNameFunc(foldedExportedName(part.s))
-				folded = ok
-			}
+			sf, folded, ok := variableStructField(current.Type(), part.s, ctx.IgnoreVariableCase)
 			// Matches that ignore case are not cached, because the cache also
 			// serves renders without IgnoreVariableCase.
 			cacheable := !folded && (!deref || origType.Elem() == current.Type())
-			if !ok || !sf.IsExported() {
+			if !ok {
 				if cacheable {
 					part.cache.Store(&identLookupCache{
 						typ:         origType,
@@ -721,11 +716,7 @@ func (vr *variableResolver) resolveIntIndex(current reflect.Value, part *variabl
 func (vr *variableResolver) resolveIdentifier(current reflect.Value, part *variablePart, ignoreCase bool) (reflect.Value, bool, error) {
 	switch current.Kind() {
 	case reflect.Struct:
-		f := exportedFieldByName(current, part.s)
-		if !f.IsValid() && ignoreCase {
-			f = exportedFieldByFoldedName(current, part.s)
-		}
-		return f, false, nil
+		return variableFieldByName(current, part.s, ignoreCase), false, nil
 	case reflect.Map:
 		if current.CanInterface() {
 			switch m := current.Interface().(type) {
@@ -801,11 +792,7 @@ func (vr *variableResolver) resolveSubscript(
 		}
 		return reflect.Value{}, true, nil
 	case reflect.Struct:
-		f := exportedFieldByName(current, sv.String())
-		if !f.IsValid() && ctx.IgnoreVariableCase {
-			f = exportedFieldByFoldedName(current, sv.String())
-		}
-		return f, false, nil
+		return variableFieldByName(current, sv.String(), ctx.IgnoreVariableCase), false, nil
 	case reflect.Map:
 		if sv.IsNil() {
 			return reflect.Value{}, true, nil
