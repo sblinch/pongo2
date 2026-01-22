@@ -157,6 +157,16 @@ func (ctx *ExecutionContext) checkListBytes(list reflect.Value, token *Token) er
 	return ctx.checkValueBytes(addValueBytes(0, list, limit, 0), token)
 }
 
+// checkDictBytes reports an error if a new dict exceeds the render's value
+// size limit.
+func (ctx *ExecutionContext) checkDictBytes(dict reflect.Value, token *Token) error {
+	limit := ctx.render.limits.MaxValueBytes
+	if limit <= 0 {
+		return nil
+	}
+	return ctx.checkValueBytes(addDictBytes(0, dict, limit, 0), token)
+}
+
 // unwrapForBytes resolves interfaces, *Value, *tagCycleValue, and pointers up to
 // maxDerefDepth. ok is false if the unwrap depth was exceeded (caller fails closed).
 func unwrapForBytes(v reflect.Value) (reflect.Value, bool) {
@@ -222,6 +232,30 @@ func addValueBytes(size int, v reflect.Value, limit, depth int) int {
 		}
 	default:
 		// Other values count as part of the item holding them.
+	}
+	return size
+}
+
+// addDictBytes adds the size of the dict v to size: one per entry plus the
+// sizes of its key and value. A value that is a map counts the same way; other
+// values count as in addValueBytes, with the same limits.
+func addDictBytes(size int, v reflect.Value, limit, depth int) int {
+	v, ok := unwrapForBytes(v)
+	if !ok {
+		return overLimit(limit)
+	}
+	if !v.IsValid() || v.Kind() != reflect.Map {
+		return addValueBytes(size, v, limit, depth)
+	}
+	if v.Len() > 0 && depth >= maxRenderDepth {
+		return overLimit(limit)
+	}
+	for iter := v.MapRange(); iter.Next() && size <= limit; {
+		if size >= limit {
+			return overLimit(limit)
+		}
+		size = addValueBytes(size+1, iter.Key(), limit, depth+1)
+		size = addDictBytes(size, iter.Value(), limit, depth+1)
 	}
 	return size
 }

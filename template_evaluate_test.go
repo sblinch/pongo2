@@ -13,17 +13,18 @@ func TestTemplateEvaluate(t *testing.T) {
 	ctx := pongo2.Context{"n": 42, "s": "<b>", "safe": pongo2.AsSafeValue("<i>")}
 
 	tests := []struct {
-		name  string
-		tpl   string
-		want  any
-		multi bool
+		name string
+		tpl  string
+		want any
 	}{
-		{"single variable keeps its type", `{{ n }}`, 42, false},
-		{"string variable is autoescaped", `{{ s }}`, "&lt;b&gt;", false},
-		{"safe value is not escaped", `{{ safe }}`, "<i>", false},
-		{"filter result keeps its type", `{{ n|add:1 }}`, 43, false},
-		{"single text node", `a{% if n %}b{% endif %}`, []any{"a", "b"}, true},
-		{"mixed nodes", `x{{ n }}`, []any{"x", 42}, true},
+		{"single variable keeps its type", `{{ n }}`, 42},
+		{"string variable is autoescaped", `{{ s }}`, "&lt;b&gt;"},
+		{"safe value is not escaped", `{{ safe }}`, "<i>"},
+		{"filter result keeps its type", `{{ n|add:1 }}`, 43},
+		{"list literal items are unwrapped", `{{ [1, n] }}`, []any{1, 42}},
+		{"empty template", ``, ""},
+		{"string parts are joined", `a{% if n %}b{% endif %}{{ s }}`, "ab&lt;b&gt;"},
+		{"mixed nodes", `x{{ n }}`, pongo2.MultiPart{"x", 42}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -32,15 +33,9 @@ func TestTemplateEvaluate(t *testing.T) {
 			if err != nil {
 				t.Fatalf("FromString: %v", err)
 			}
-			got, multi, err := tpl.Evaluate(ctx)
+			got, err := tpl.Evaluate(ctx)
 			if err != nil {
 				t.Fatalf("Evaluate: %v", err)
-			}
-			if multi != tt.multi {
-				t.Errorf("multinode = %v, want %v", multi, tt.multi)
-			}
-			if gotList, ok := got.([]any); ok {
-				got = gotList
 			}
 			if !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("got %#v, want %#v", got, tt.want)
@@ -55,7 +50,7 @@ func TestTemplateEvaluate(t *testing.T) {
 		if err != nil {
 			t.Fatalf("FromString: %v", err)
 		}
-		got, _, err := tpl.Evaluate(ctx)
+		got, err := tpl.Evaluate(ctx)
 		if err != nil {
 			t.Fatalf("Evaluate: %v", err)
 		}
@@ -73,7 +68,7 @@ func TestTemplateEvaluate(t *testing.T) {
 		if err != nil {
 			t.Fatalf("FromString: %v", err)
 		}
-		if _, _, err := tpl.Evaluate(ctx); err == nil || !strings.Contains(err.Error(), "render limit exceeded") {
+		if _, err := tpl.Evaluate(ctx); err == nil || !strings.Contains(err.Error(), "render limit exceeded") {
 			t.Errorf("got error %v, want a step limit error", err)
 		}
 
@@ -85,7 +80,16 @@ func TestTemplateEvaluate(t *testing.T) {
 		if err != nil {
 			t.Fatalf("FromString: %v", err)
 		}
-		if _, _, err := tpl.Evaluate(ctx); err == nil || !strings.Contains(err.Error(), "render limit exceeded") {
+		if _, err := tpl.Evaluate(ctx); err == nil || !strings.Contains(err.Error(), "render limit exceeded") {
+			t.Errorf("got error %v, want an output limit error", err)
+		}
+
+		// Evaluated strings joined into the result are output too.
+		tpl, err = set.FromString(`{{ s }}{{ s }}`)
+		if err != nil {
+			t.Fatalf("FromString: %v", err)
+		}
+		if _, err := tpl.Evaluate(pongo2.Context{"s": "ab"}); err == nil || !strings.Contains(err.Error(), "render limit exceeded") {
 			t.Errorf("got error %v, want an output limit error", err)
 		}
 	})
@@ -100,7 +104,7 @@ func TestTemplateEvaluate(t *testing.T) {
 		if err != nil {
 			t.Fatalf("FromFile: %v", err)
 		}
-		got, _, err := tpl.Evaluate(ctx)
+		got, err := tpl.Evaluate(ctx)
 		if err != nil {
 			t.Fatalf("Evaluate: %v", err)
 		}

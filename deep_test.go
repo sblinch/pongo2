@@ -147,6 +147,89 @@ func TestDeepResolverLimits(t *testing.T) {
 	})
 }
 
+func TestDeepResolveJoinCountsOutput(t *testing.T) {
+	set := pongo2.NewSet(t.Name(), &pongo2.DummyLoader{})
+	set.Options.DeepResolve = true
+	if err := set.SetLimits(pongo2.Limits{MaxOutputBytes: 15}); err != nil {
+		t.Fatal(err)
+	}
+	tpl, err := set.FromString(`{{ x }}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := pongo2.Context{"x": "{{ l }}{{ l }}", "l": []string{"abcdefghij"}}
+	if _, err := tpl.Evaluate(ctx); err == nil || !strings.Contains(err.Error(), "render limit exceeded") {
+		t.Errorf("Evaluate = %v, want an output limit error", err)
+	}
+}
+
+func TestDeepResolveOption(t *testing.T) {
+	sub, err := pongo2.FromString("{{ n }}")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := pongo2.Context{
+		"n":     5,
+		"x":     "{{ y }}",
+		"y":     "{{ n }}",
+		"multi": "{{ n }}-{{ n }}",
+		"sub":   sub,
+		"m":     map[string]any{"k": "{{ n }}"},
+		"loop1": "{{ loop2 }}",
+		"loop2": "{{ loop1 }}",
+	}
+
+	tests := []struct {
+		name string
+		tpl  string
+		want string
+	}{
+		{"chained strings", `{{ x }}`, "5"},
+		{"several parts are joined", `{{ multi }}`, "5-5"},
+		{"template value", `{{ sub|add:1 }}`, "6"},
+		{"map value of a later part", `{{ m.k|add:1 }}`, "6"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			set := pongo2.NewSet(t.Name(), &pongo2.DummyLoader{})
+			set.Options.DeepResolve = true
+			tpl, err := set.FromString(tt.tpl)
+			if err != nil {
+				t.Fatalf("FromString: %v", err)
+			}
+			got, err := tpl.Execute(ctx)
+			if err != nil {
+				t.Fatalf("Execute: %v", err)
+			}
+			if got != tt.want {
+				t.Errorf("Execute = %q, want %q", got, tt.want)
+			}
+
+			// Without the option, the value is output as it is.
+			tpl.Options.DeepResolve = false
+			if got, err := tpl.Execute(ctx); err == nil && got == tt.want {
+				t.Errorf("Execute without DeepResolve = %q, want a different result", got)
+			}
+		})
+	}
+
+	t.Run("cycle stops at the depth limit", func(t *testing.T) {
+		set := pongo2.NewSet(t.Name(), &pongo2.DummyLoader{})
+		set.Options.DeepResolve = true
+		// Tests that treat errors as failed lookups pass the depth error on.
+		for _, src := range []string{`{{ loop1 }}`, `{{ loop1 is defined }}`, `{{ loop1 is callable }}`} {
+			tpl, err := set.FromString(src)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = tpl.Execute(ctx)
+			if err == nil || !strings.Contains(err.Error(), "maximum deep resolution depth") {
+				t.Errorf("%s: Execute = %v, want depth error", src, err)
+			}
+		}
+	})
+}
+
 // countingStringer counts the calls of its String method.
 type countingStringer struct{ calls *int }
 

@@ -294,7 +294,7 @@ func (v *Value) EvaluateTemplate(ctx Context) (*Value, error) {
 			if !isTemplate {
 				return AsValue(nil), nil
 			}
-			evaluated, _, err := tpl.Evaluate(ctx)
+			evaluated, err := tpl.Evaluate(ctx)
 			if err != nil {
 				return nil, err
 			}
@@ -838,7 +838,6 @@ func (v *Value) SetElement(name string, value *Value) {
 	rv := v.getResolvedValue()
 	switch rv.Kind() {
 	case reflect.Map:
-		//		println("set element",name,"of",v.String(),"to",value.String())
 		rv.SetMapIndex(reflect.ValueOf(name), value.getResolvedValue())
 	}
 }

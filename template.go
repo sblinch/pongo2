@@ -373,10 +373,18 @@ type IEvaluate interface {
 	Evaluate(ctx *ExecutionContext) (*Value, error)
 }
 
-func (tpl *Template) Evaluate(context Context) (interface{}, bool, error) {
+// MultiPart is the value of a template with more than one node when not all
+// node values are strings. It holds the value of each node in order.
+type MultiPart []interface{}
+
+// Evaluate executes the template and returns its value instead of its output.
+// A template with one node gives the value of that node with its type. More
+// nodes give their joined output if all values are strings, else a MultiPart.
+// An empty template gives "".
+func (tpl *Template) Evaluate(context Context) (interface{}, error) {
 	parent, ctx, err := tpl.newRootExecutionContext(context, nil, tpl.set.getAutoescape())
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
 	defer releaseRootExecutionContext(ctx)
 	return parent.evaluateRoot(ctx)
@@ -385,10 +393,10 @@ func (tpl *Template) Evaluate(context Context) (interface{}, bool, error) {
 // evaluateNested evaluates the template like Evaluate as part of the render of
 // outer, sharing its depth and limits. It uses the DeepResolve and autoescape
 // filter settings of outer.
-func (tpl *Template) evaluateNested(outer *ExecutionContext, context Context) (interface{}, bool, error) {
+func (tpl *Template) evaluateNested(outer *ExecutionContext, context Context) (interface{}, error) {
 	parent, ctx, err := tpl.newRootExecutionContext(context, outer.render, tpl.set.getAutoescape())
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
 	defer releaseRootExecutionContext(ctx)
 	ctx.DeepResolve = outer.DeepResolve
@@ -396,47 +404,83 @@ func (tpl *Template) evaluateNested(outer *ExecutionContext, context Context) (i
 	return parent.evaluateRoot(ctx)
 }
 
-// evaluateRoot evaluates the root document of tpl in ctx. A single node gives
-// its value; more nodes give a slice of their values and multinode is true.
-func (tpl *Template) evaluateRoot(ctx *ExecutionContext) (interface{}, bool, error) {
+// evaluateRoot evaluates the root document of tpl in ctx (see Evaluate).
+func (tpl *Template) evaluateRoot(ctx *ExecutionContext) (interface{}, error) {
 	nodes := tpl.root.Nodes
 	if err := ctx.countSteps(len(nodes)); err != nil {
-		return nil, false, err
+		return nil, err
+	}
+	if len(nodes) == 0 {
+		return "", nil
 	}
 
 	var sb strings.Builder
 	w := ctx.limitWriter(&sb)
 
-	var r []interface{}
 	multinode := len(nodes) > 1
+	var r MultiPart
 	if multinode {
-		r = make([]interface{}, 0, len(nodes))
+		r = make(MultiPart, 0, len(nodes))
 	}
+	allStrings := true
 	for _, n := range nodes {
+		var part interface{}
 		if e, ok := n.(IEvaluate); ok {
 			v, err := e.Evaluate(ctx)
 			if err != nil {
-				return nil, false, err
+				return nil, err
 			}
-			if multinode {
-				r = append(r, v.Interface())
-			} else {
-				return v.Interface(), false, nil
+			part = evaluatedInterface(v)
+			// A string part is output, like what the other nodes write.
+			if s, ok := part.(string); ok && multinode {
+				if err := ctx.countOutput(len(s)); err != nil {
+					return nil, err
+				}
 			}
 		} else {
 			if err := n.Execute(ctx, w); err != nil {
-				return nil, false, err
+				return nil, err
 			}
-			if multinode {
-				r = append(r, sb.String())
-				sb.Reset()
-			} else {
-				return sb.String(), false, nil
-			}
+			part = sb.String()
+			sb.Reset()
 		}
+		if !multinode {
+			return part, nil
+		}
+		if _, ok := part.(string); !ok {
+			allStrings = false
+		}
+		r = append(r, part)
 	}
 
-	return r, multinode, nil
+	if allStrings {
+		for _, part := range r {
+			sb.WriteString(part.(string))
+		}
+		return sb.String(), nil
+	}
+	return r, nil
+}
+
+// evaluatedInterface returns the value of v, with the items of a list or dict
+// literal unwrapped from their *Value.
+func evaluatedInterface(v *Value) interface{} {
+	switch x := v.Interface().(type) {
+	case []*Value:
+		items := make([]interface{}, 0, len(x))
+		for _, item := range x {
+			items = append(items, item.Interface())
+		}
+		return items
+	case map[string]*Value:
+		items := make(map[string]interface{}, len(x))
+		for k, item := range x {
+			items[k] = item.Interface()
+		}
+		return items
+	default:
+		return x
+	}
 }
 
 // execute is the internal execution method that renders the template to a TemplateWriter.

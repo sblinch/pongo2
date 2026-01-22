@@ -1,6 +1,7 @@
 package pongo2
 
 import (
+	"errors"
 	"fmt"
 	"reflect"
 	"slices"
@@ -90,7 +91,7 @@ func enterContainer(ctx *ExecutionContext, path []containerID, rv reflect.Value)
 	if rv.Kind() != reflect.Array {
 		id.ptr = rv.Pointer()
 		if slices.Contains(path, id) {
-			return nil, ctx.Error("deep resolution of a value that contains itself is not possible", nil)
+			return nil, ctx.stopError(errors.New("deep resolution of a value that contains itself is not possible"), nil)
 		}
 	}
 	if err := ctx.countSteps(id.len); err != nil {
@@ -151,6 +152,27 @@ func (vr *variableResolver) resolveInterface(ctx *ExecutionContext, i interface{
 	case []interface{}:
 		return vr.resolveSlice(ctx, it, path)
 
+	case MultiPart:
+		resolved, _, err := vr.resolveSlice(ctx, it, path)
+		if err != nil {
+			return nil, false, err
+		}
+
+		b := strings.Builder{}
+		for _, v := range resolved {
+			s, ok := v.(string)
+			if !ok {
+				// String parts were counted as output when they were evaluated.
+				s = AsValue(v).String()
+				if err := ctx.countOutput(len(s)); err != nil {
+					return nil, false, err
+				}
+			}
+			b.WriteString(s)
+		}
+
+		return b.String(), true, nil
+
 	case *Template:
 		ok := ctx.enterNested()
 		defer ctx.leaveNested()
@@ -158,7 +180,7 @@ func (vr *variableResolver) resolveInterface(ctx *ExecutionContext, i interface{
 			return nil, false, deepDepthError(ctx)
 		}
 
-		resolved, _, err := it.evaluateNested(ctx, ctx.Public)
+		resolved, err := it.evaluateNested(ctx, ctx.Public)
 		if err != nil {
 			return nil, false, err
 		}
@@ -181,7 +203,7 @@ func (vr *variableResolver) resolveInterface(ctx *ExecutionContext, i interface{
 		if err != nil {
 			return nil, false, err
 		}
-		resolved, _, err := tpl.evaluateNested(ctx, ctx.Public)
+		resolved, err := tpl.evaluateNested(ctx, ctx.Public)
 		if err != nil {
 			return nil, false, err
 		}
@@ -227,5 +249,5 @@ func (vr *variableResolver) resolveInterface(ctx *ExecutionContext, i interface{
 // deepDepthError returns the error for deep resolution that nests deeper than
 // maxRenderDepth.
 func deepDepthError(ctx *ExecutionContext) error {
-	return ctx.Error(fmt.Sprintf("maximum deep resolution depth reached (max is %v)", maxRenderDepth), nil)
+	return ctx.stopError(fmt.Errorf("maximum deep resolution depth reached (max is %v)", maxRenderDepth), nil)
 }

@@ -96,7 +96,7 @@ func TestOptionsAutoescapeFilter(t *testing.T) {
 		if err != nil {
 			t.Fatalf("FromString: %v", err)
 		}
-		got, _, err := tpl.Evaluate(pongo2.Context{"x": "<B>"})
+		got, err := tpl.Evaluate(pongo2.Context{"x": "<B>"})
 		if err != nil || got != "<B>" {
 			t.Errorf("Evaluate = %#v, %v, want %q", got, err, "<B>")
 		}
