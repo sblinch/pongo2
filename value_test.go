@@ -1156,3 +1156,32 @@ func TestValueHelpers(t *testing.T) {
 		}
 	})
 }
+
+type valueTestPtrStringer struct{}
+
+func (*valueTestPtrStringer) String() string { return "ptr" }
+
+func TestValueIsStringer(t *testing.T) {
+	tests := []struct {
+		name string
+		in   any
+		want bool
+	}{
+		{"string", "a", true},
+		{"pointer to string", new(string), true},
+		{"time", time.Unix(0, 0), true},
+		{"pointer receiver", &valueTestPtrStringer{}, true},
+		{"value of pointer-receiver type", valueTestPtrStringer{}, false},
+		{"int", 1, false},
+		{"slice", []string{"a"}, false},
+		{"nil", nil, false},
+		{"wrapped *Value", AsValue(time.Unix(0, 0)), true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := AsValue(tt.in).IsStringer(); got != tt.want {
+				t.Errorf("IsStringer() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}

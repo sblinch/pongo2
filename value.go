@@ -211,6 +211,18 @@ func (v *Value) IsString() bool {
 	return v.getResolvedValue().Kind() == reflect.String || v.IsTemplate()
 }
 
+// IsStringer checks whether the underlying value is a string or implements
+// fmt.Stringer.
+func (v *Value) IsStringer() bool {
+	return v.IsString() || hasStringMethod(v.unpackedValue())
+}
+
+// hasStringMethod reports whether String uses the String method of the
+// unpacked value ut.
+func hasStringMethod(ut reflect.Value) bool {
+	return ut.IsValid() && ut.CanInterface() && ut.Type().NumMethod() > 0 && ut.Type().Implements(typeOfStringer)
+}
+
 // IsBool checks whether the underlying value is a bool
 func (v *Value) IsBool() bool {
 	return v.getResolvedValue().Kind() == reflect.Bool
@@ -326,8 +338,7 @@ func (v *Value) String() string {
 		return ""
 	}
 
-	ut := v.unpackedValue()
-	if ut.IsValid() && ut.CanInterface() && ut.Type().NumMethod() > 0 && ut.Type().Implements(typeOfStringer) {
+	if ut := v.unpackedValue(); hasStringMethod(ut) {
 		return safeStringer(ut)
 	}
 

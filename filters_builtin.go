@@ -834,11 +834,8 @@ func filterSafeVal(in Value, _ Value) (Value, error) {
 		in.safe = true
 		return in, nil
 	}
-	if !in.IsNil() {
-		ut := in.unpackedValue()
-		if ut.IsValid() && ut.CanInterface() && ut.Type().NumMethod() > 0 && ut.Type().Implements(typeOfStringer) {
-			return *AsSafeValue(in.String()), nil
-		}
+	if !in.IsNil() && hasStringMethod(in.unpackedValue()) {
+		return *AsSafeValue(in.String()), nil
 	}
 	return in, nil
 }
