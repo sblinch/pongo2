@@ -1,7 +1,9 @@
 package pongo2
 
 import (
+	"fmt"
 	"math"
+	"reflect"
 	"testing"
 	"time"
 )
@@ -1183,5 +1185,40 @@ func TestValueIsStringer(t *testing.T) {
 				t.Errorf("IsStringer() = %v, want %v", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestValueTypeAssert(t *testing.T) {
+	tm := time.Unix(100, 0)
+
+	if got, ok := TypeAssertResolved[time.Time](AsValue(&tm)); !ok || !got.Equal(tm) {
+		t.Errorf("TypeAssertResolved(&time) = %v, %v; want %v, true", got, ok, tm)
+	}
+	if _, ok := TypeAssert[time.Time](AsValue(&tm)); ok {
+		t.Error("TypeAssert[time.Time](&time) = true, want false (pointer is not resolved)")
+	}
+	if got, ok := TypeAssert[*time.Time](AsValue(&tm)); !ok || got != &tm {
+		t.Errorf("TypeAssert[*time.Time](&time) = %v, %v; want the pointer", got, ok)
+	}
+	if s, ok := TypeAssert[fmt.Stringer](AsValue(tm)); !ok || s.String() != tm.String() {
+		t.Errorf("TypeAssert[fmt.Stringer](time) = %v, %v", s, ok)
+	}
+	if _, ok := TypeAssert[int](AsValue(nil)); ok {
+		t.Error("TypeAssert on nil Value = true, want false")
+	}
+
+	hidden := reflect.ValueOf(struct{ t time.Time }{tm}).Field(0)
+	if _, ok := TypeAssertResolved[time.Time](&Value{val: hidden}); ok {
+		t.Error("TypeAssertResolved on an unexported field = true, want false")
+	}
+	if got := (&Value{val: hidden}).Time(); !got.IsZero() {
+		t.Errorf("Time() on an unexported field = %v, want zero time", got)
+	}
+	v := AsValue(tm)
+	if got := v.Time(); !got.Equal(tm) {
+		t.Errorf("Time() = %v, want %v", got, tm)
+	}
+	if allocs := testing.AllocsPerRun(100, func() { _ = v.Time() }); allocs != 0 {
+		t.Errorf("Time() allocates %v times, want 0", allocs)
 	}
 }

@@ -303,7 +303,7 @@ func (v *Value) EvaluateTemplate(ctx Context) (*Value, error) {
 			prev = val
 			val = val.Elem()
 		case reflect.Struct:
-			tpl, isTemplate := prev.Interface().(*Template)
+			tpl, isTemplate := reflect.TypeAssert[*Template](prev)
 			if !isTemplate {
 				return AsValue(nil), nil
 			}
@@ -574,9 +574,8 @@ func (v *Value) Bool() bool {
 // Time returns the underlying value as time.Time.
 // If the underlying value is not a time.Time, it returns the zero value of time.Time.
 func (v *Value) Time() time.Time {
-	rv := v.getResolvedValue()
-	if rv.IsValid() && rv.Type() == typeOfTime && rv.CanInterface() {
-		return rv.Interface().(time.Time)
+	if tm, ok := TypeAssertResolved[time.Time](v); ok {
+		return tm
 	}
 	return time.Time{}
 }
@@ -1868,4 +1867,26 @@ func writeStringValue(ctx *ExecutionContext, writer TemplateWriter, s string, sa
 	}
 	_, err := writer.WriteString(s)
 	return err
+}
+
+// TypeAssertResolved is like reflect.TypeAssert for the underlying value of v
+// after interfaces, *Value wrappers and pointers are resolved. It does not
+// allocate when T is a concrete type.
+func TypeAssertResolved[T any](v *Value) (t T, ok bool) {
+	return typeAssert[T](v.getResolvedValue())
+}
+
+// TypeAssert is like reflect.TypeAssert for the value that v holds. It does
+// not allocate when T is a concrete type.
+func TypeAssert[T any](v *Value) (t T, ok bool) {
+	return typeAssert[T](v.val)
+}
+
+// typeAssert is reflect.TypeAssert, but returns false for an invalid value or
+// a value read from an unexported field instead of a panic.
+func typeAssert[T any](rv reflect.Value) (t T, ok bool) {
+	if !rv.IsValid() || !rv.CanInterface() {
+		return t, false
+	}
+	return reflect.TypeAssert[T](rv)
 }
