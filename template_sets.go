@@ -425,6 +425,38 @@ func (set *TemplateSet) isFilterReplaced(name string) bool {
 	return replaced
 }
 
+// AliasFilter makes the filter called name available as alias as well. The
+// alias gets the filter's current function and every rule of the filter it
+// names (escaping, sandbox restrictions, value size limits); a ban of name
+// bans the alias too. Replacing one of the two names later does not change
+// the other.
+func (set *TemplateSet) AliasFilter(name, alias string) error {
+	set.initOnce.Do(set.initBuiltins)
+	set.configMu.Lock()
+	defer set.configMu.Unlock()
+
+	if !set.hasFilter(name) {
+		return fmt.Errorf("filter with name '%s' does not exist (therefore cannot be aliased)", name)
+	}
+	if set.bannedFilters[name] {
+		return fmt.Errorf("filter '%s' is banned (therefore cannot be aliased)", name)
+	}
+	if set.hasFilter(alias) {
+		return fmt.Errorf("filter with name '%s' is already registered", alias)
+	}
+	if fn, ok := set.filters[name]; ok {
+		set.filters[alias] = fn
+	} else {
+		set.filterArgs[alias] = set.filterArgs[name]
+	}
+	set.filterAliases[alias] = name
+	if set.replacedFilters[name] {
+		// The alias got the replacement, not the builtin function.
+		set.replacedFilters[alias] = true
+	}
+	return nil
+}
+
 // RegisterTag registers a new tag for this template set.
 func (set *TemplateSet) RegisterTag(name string, parserFn TagParser) error {
 	set.initOnce.Do(set.initBuiltins)
