@@ -12,6 +12,31 @@ type tagTranslateNode struct {
 	args []IEvaluator
 }
 
+func (node *tagTranslateNode) getTranslator(ctx *ExecutionContext) TranslateFunc {
+	getTranslateFunc := func(c Context) TranslateFunc {
+		if v, ok := c["_"]; ok {
+			if f, ok := v.(TranslateFunc); ok {
+				return f
+			}
+		}
+		return nil
+	}
+
+	if f := getTranslateFunc(ctx.Public); f != nil {
+		return f
+	}
+	if f := getTranslateFunc(ctx.Shared); f != nil {
+		return f
+	}
+	if f := getTranslateFunc(ctx.Private); f != nil {
+		return f
+	}
+	if ctx.Translator != nil {
+		return ctx.Translator
+	}
+	return fmt.Sprintf
+}
+
 func (node *tagTranslateNode) Execute(ctx *ExecutionContext, writer TemplateWriter) error {
 	value, err := node.msg.Evaluate(ctx)
 	if err != nil {
@@ -30,11 +55,7 @@ func (node *tagTranslateNode) Execute(ctx *ExecutionContext, writer TemplateWrit
 		}
 	}
 
-	f := ctx.Translator
-	if f == nil {
-		f = fmt.Sprintf
-	}
-
+	f := node.getTranslator(ctx)
 	msg := f(value.String(), args...)
 
 	if node.as != "" {
