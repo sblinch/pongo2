@@ -14,6 +14,10 @@ func upperTranslator(msg string, args ...any) string {
 	return strings.ToUpper(fmt.Sprintf(msg, args...))
 }
 
+func lowerTranslator(msg string, args ...any) string {
+	return strings.ToLower(fmt.Sprintf(msg, args...))
+}
+
 func newTranslateSet(t *testing.T, translator pongo2.TranslateFunc) *pongo2.TemplateSet {
 	t.Helper()
 	fs := fstest.MapFS{
@@ -38,6 +42,8 @@ func TestTranslateTag(t *testing.T) {
 		{"function with args", upperTranslator, `{{ _("a %s", name) }}`, pongo2.Context{"name": "b"}, "A B"},
 		{"function over context value", upperTranslator, `{{ _("a") }}`, pongo2.Context{"_": strings.Repeat}, "A"},
 		{"context value without translator", nil, `{{ _("ab", 2) }}`, pongo2.Context{"_": strings.Repeat}, "abab"},
+		{"tag uses context translator", upperTranslator, `{% translate "a %s", name %}`, pongo2.Context{"_": pongo2.TranslateFunc(lowerTranslator), "name": "B"}, "a b"},
+		{"tag ignores other context value", upperTranslator, `{% translate "a" %}`, pongo2.Context{"_": strings.Repeat}, "A"},
 		{"include inherits translator", upperTranslator, `{% include "partial.html" %}`, pongo2.Context{"name": "b"}, "PARTIAL B|FN"},
 		{"output is not escaped", upperTranslator, `{% translate "<b>%s</b>", name %}`, pongo2.Context{"name": "x"}, "<B>X</B>"},
 	}

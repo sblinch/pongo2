@@ -13,9 +13,11 @@ const translatorFuncName = "_"
 
 // tagTranslateNode represents the {% translate %} tag.
 //
-// The translate tag translates a message with Options.Translator and writes
-// it, or stores it in a variable with "as". Without a translator, the message
-// is formatted like fmt.Sprintf (see ExecutionContext.translate).
+// The translate tag translates a message and writes it, or stores it in a
+// variable with "as". The translation function is a TranslateFunc set as "_"
+// in the context, else Options.Translator. Without one, the message is
+// formatted like fmt.Sprintf (see ExecutionContext.translate). Under
+// autoescape, the output is escaped as Django does (see translateValue).
 //
 // Basic usage:
 //
@@ -138,6 +140,30 @@ func (ctx *ExecutionContext) translate(fn TranslateFunc, msg string, args []*Val
 	return out, nil
 }
 
+// getTranslator returns the translation function: a TranslateFunc set as "_"
+// in the context, else Options.Translator, else nil.
+func (node *tagTranslateNode) getTranslator(ctx *ExecutionContext) TranslateFunc {
+	getTranslateFunc := func(c Context) TranslateFunc {
+		if v, ok := c[translatorFuncName]; ok {
+			if f, ok := v.(TranslateFunc); ok {
+				return f
+			}
+		}
+		return nil
+	}
+
+	if f := getTranslateFunc(ctx.Public); f != nil {
+		return f
+	}
+	if f := getTranslateFunc(ctx.Shared); f != nil {
+		return f
+	}
+	if f := getTranslateFunc(ctx.Private); f != nil {
+		return f
+	}
+	return ctx.Translator
+}
+
 // Execute translates the message and writes it or assigns it to the "as"
 // variable in the private context.
 func (node *tagTranslateNode) Execute(ctx *ExecutionContext, writer TemplateWriter) error {
@@ -159,7 +185,7 @@ func (node *tagTranslateNode) Execute(ctx *ExecutionContext, writer TemplateWrit
 	}
 
 	_, isLiteral := node.msg.(*stringResolver)
-	out, err := ctx.translateValue(ctx.Translator, msg, isLiteral, args, node.position)
+	out, err := ctx.translateValue(node.getTranslator(ctx), msg, isLiteral, args, node.position)
 	if err != nil {
 		return err
 	}
