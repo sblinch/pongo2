@@ -7,7 +7,8 @@ import (
 )
 
 // A nil function in the context, in a field or in a map gives an empty value
-// when called; it does not panic.
+// when called; it does not panic. A nil "_" is replaced by the default
+// translator.
 func TestNilFunctionCall(t *testing.T) {
 	type holder struct {
 		F func(string) string
@@ -18,7 +19,7 @@ func TestNilFunctionCall(t *testing.T) {
 		"m":   map[string]func() string{"f": nil},
 	}
 	set := pongo2.NewSet(t.Name(), &pongo2.DummyLoader{})
-	tpl, err := set.FromString(`[{{ _("a %s", 1) }}|{{ obj.F("a") }}|{{ m.f() }}|{% translate "b %d", 2 %}]`)
+	tpl, err := set.FromString(`[{{ _("a %d", 1) }}|{{ obj.F("a") }}|{{ m.f() }}|{% translate "b %d", 2 %}]`)
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}
@@ -26,7 +27,7 @@ func TestNilFunctionCall(t *testing.T) {
 	if err != nil {
 		t.Fatalf("execute: %v", err)
 	}
-	if want := "[|||b 2]"; out != want {
+	if want := "[a 1|||b 2]"; out != want {
 		t.Errorf("got %q, want %q", out, want)
 	}
 }

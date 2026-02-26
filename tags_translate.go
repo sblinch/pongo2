@@ -15,9 +15,9 @@ const translatorFuncName = "_"
 //
 // The translate tag translates a message and writes it, or stores it in a
 // variable with "as". The translation function is a TranslateFunc set as "_"
-// in the context, else Options.Translator. Without one, the message is
-// formatted like fmt.Sprintf (see ExecutionContext.translate). Under
-// autoescape, the output is escaped as Django does (see translateValue).
+// in the context passed to Execute, else Options.Translator. Without one, the
+// message is formatted like fmt.Sprintf (see ExecutionContext.translate).
+// Under autoescape, the output is escaped as Django does (see translateValue).
 //
 // Basic usage:
 //
@@ -141,7 +141,7 @@ func (ctx *ExecutionContext) translate(fn TranslateFunc, msg string, args []*Val
 }
 
 // getTranslator returns the translation function: a TranslateFunc set as "_"
-// in the context, else Options.Translator, else nil.
+// in the public context, else Options.Translator, else nil.
 func (node *tagTranslateNode) getTranslator(ctx *ExecutionContext) TranslateFunc {
 	getTranslateFunc := func(c Context) TranslateFunc {
 		if v, ok := c[translatorFuncName]; ok {
@@ -153,12 +153,6 @@ func (node *tagTranslateNode) getTranslator(ctx *ExecutionContext) TranslateFunc
 	}
 
 	if f := getTranslateFunc(ctx.Public); f != nil {
-		return f
-	}
-	if f := getTranslateFunc(ctx.Shared); f != nil {
-		return f
-	}
-	if f := getTranslateFunc(ctx.Private); f != nil {
 		return f
 	}
 	return ctx.Translator
