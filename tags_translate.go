@@ -25,12 +25,6 @@ func (node *tagTranslateNode) getTranslator(ctx *ExecutionContext) TranslateFunc
 	if f := getTranslateFunc(ctx.Public); f != nil {
 		return f
 	}
-	if f := getTranslateFunc(ctx.Shared); f != nil {
-		return f
-	}
-	if f := getTranslateFunc(ctx.Private); f != nil {
-		return f
-	}
 	if ctx.Translator != nil {
 		return ctx.Translator
 	}
