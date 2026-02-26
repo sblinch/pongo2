@@ -764,6 +764,9 @@ func (vr *variableResolver) executeCall(
 	t reflect.Type,
 	parameters []reflect.Value,
 ) (*callResult, error) {
+	if !current.IsValid() || current.IsNil() {
+		return nil, fmt.Errorf("can't execute a nil function")
+	}
 	values := current.Call(parameters)
 	rv := values[0]
 
