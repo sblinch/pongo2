@@ -544,7 +544,7 @@ func resolveCachedIdent(current reflect.Value, c *identLookupCache) (reflect.Val
 		if c.isValueMethod && current.Kind() == reflect.Pointer && current.IsNil() {
 			return reflect.Value{}, false, true
 		}
-		return current.Method(c.methodIndex), true, false
+		return methodValue(current, c.methodIndex), true, false
 	}
 	if c.missing {
 		return reflect.Value{}, false, true
@@ -583,14 +583,14 @@ func (vr *variableResolver) resolveNextPart(
 		// Check for method call first; in a set with method calls banned only
 		// block.Super is ever cached, so the cache above returns no other.
 		if origType.NumMethod() > 0 {
-			if m, ok := origType.MethodByName(part.s); ok {
+			if m, ok := typeMethod(origType, part.s); ok {
 				// block.Super is the engine's own method and stays available.
 				if ctx.template.set.methodCallsBanned.Load() && origType != typeOfBlockInformation {
 					return reflect.Value{}, false, false, fmt.Errorf("calling method '%s' is not allowed (sandbox restriction active)", part.s)
 				}
 				isValueMethod := false
 				if origType.Kind() == reflect.Pointer {
-					_, isValueMethod = origType.Elem().MethodByName(part.s)
+					_, isValueMethod = typeMethod(origType.Elem(), part.s)
 				}
 				part.cache.Store(&identLookupCache{
 					typ:           origType,
@@ -601,7 +601,7 @@ func (vr *variableResolver) resolveNextPart(
 				if isValueMethod && current.IsNil() {
 					return reflect.Value{}, false, true, nil
 				}
-				return current.Method(m.Index), true, false, nil
+				return methodValue(current, m.Index), true, false, nil
 			}
 		}
 
