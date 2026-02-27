@@ -470,32 +470,6 @@ func (vr *variableResolver) unpackValue(current reflect.Value, isSafe bool) (ref
 	return current, isSafe
 }
 
-// resolveNextPart resolves the next part of a variable path from the current value.
-// Returns (resolved value, isNil, error).
-func (vr *variableResolver) resolveNextPart(
-	ctx *ExecutionContext,
-	current reflect.Value,
-	part *variablePart,
-) (reflect.Value, bool, error) {
-	// Check for method call first
-	if part.typ == varTypeIdent {
-		funcValue := current.MethodByName(part.s)
-		if funcValue.IsValid() {
-			return funcValue, false, nil
-		}
-	}
-
-	// Resolve pointer
-	if current.Kind() == reflect.Ptr {
-		current = current.Elem()
-		if !current.IsValid() {
-			return reflect.Value{}, true, nil
-		}
-	}
-
-	return vr.resolvePartByType(ctx, current, part)
-}
-
 // resolvePartByType resolves a variable part based on its type.
 func (vr *variableResolver) resolvePartByType(
 	ctx *ExecutionContext,
