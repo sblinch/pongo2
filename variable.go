@@ -464,9 +464,6 @@ func (vr *variableResolver) resolveDictDefinition(ctx *ExecutionContext) (*Value
 func (vr *variableResolver) lookupInitialValue(ctx *ExecutionContext) (current reflect.Value, isSafe, isBuiltin bool) {
 	name := vr.parts[0].s
 	val, found := ctx.Private[name]
-	if !found && name == translatorFuncName {
-		val, found, isBuiltin = builtinTranslate, true, true
-	}
 	if !found {
 		val, found = ctx.Public[name]
 	}

@@ -7,8 +7,7 @@ import (
 )
 
 // A nil function in the context, in a field or in a map gives an empty value
-// when called; it does not panic. A nil "_" is replaced by the default
-// translator.
+// when called; it does not panic.
 func TestNilFunctionCall(t *testing.T) {
 	type holder struct {
 		F func(string) string
@@ -27,7 +26,7 @@ func TestNilFunctionCall(t *testing.T) {
 	if err != nil {
 		t.Fatalf("execute: %v", err)
 	}
-	if want := "[a 1|||b 2]"; out != want {
+	if want := "[|||b 2]"; out != want {
 		t.Errorf("got %q, want %q", out, want)
 	}
 }

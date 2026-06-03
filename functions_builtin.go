@@ -13,8 +13,11 @@ const maxRangeItems = 100_000
 // call, like Jinja2's global functions, or nil; context variables of the same
 // name take precedence.
 func builtinFunction(name string) any {
-	if name == "range" {
+	switch name {
+	case "range":
 		return builtinRange
+	case translatorFuncName:
+		return builtinTranslate
 	}
 	return nil
 }

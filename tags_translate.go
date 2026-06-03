@@ -7,8 +7,9 @@ import (
 // TranslateFunc translates msg and formats it with args, like fmt.Sprintf.
 type TranslateFunc = func(msg string, args ...any) string
 
-// translatorFuncName is the template variable that holds the translation
-// function (see builtinTranslate), for use as {{ _("Page not found") }}.
+// translatorFuncName is the name of the builtin translation function
+// (see builtinTranslate), for use as {{ _("Page not found") }}. A context
+// variable of this name takes precedence.
 const translatorFuncName = "_"
 
 // tagTranslateNode represents the {% translate %} tag.

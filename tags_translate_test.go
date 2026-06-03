@@ -40,8 +40,9 @@ func TestTranslateTag(t *testing.T) {
 		{"no translator formats", nil, `{% translate "a %s %d", name, 7 %}`, pongo2.Context{"name": "b"}, "a b 7"},
 		{"as variable", upperTranslator, `{% translate "a" as x %}[{{ x }}]`, nil, "[A]"},
 		{"function with args", upperTranslator, `{{ _("a %s", name) }}`, pongo2.Context{"name": "b"}, "A B"},
-		{"function over context value", upperTranslator, `{{ _("a") }}`, pongo2.Context{"_": strings.Repeat}, "A"},
-		{"function without translator formats", nil, `{{ _("a%d", 2) }}`, pongo2.Context{"_": strings.Repeat}, "a2"},
+		{"function without translator formats", nil, `{{ _("a%d", 2) }}`, nil, "a2"},
+		{"context function before translator", upperTranslator, `{{ _("A %s", "B") }}`, pongo2.Context{"_": pongo2.TranslateFunc(lowerTranslator)}, "a b"},
+		{"context value of another type", upperTranslator, `{{ _("ab", 2) }}`, pongo2.Context{"_": strings.Repeat}, "abab"},
 		{"tag uses context translator", upperTranslator, `{% translate "a %s", name %}`, pongo2.Context{"_": pongo2.TranslateFunc(lowerTranslator), "name": "B"}, "a b"},
 		{"tag ignores other context value", upperTranslator, `{% translate "a" %}`, pongo2.Context{"_": strings.Repeat}, "A"},
 		{"include inherits translator", upperTranslator, `{% include "partial.html" %}`, pongo2.Context{"name": "b"}, "PARTIAL B|FN"},
@@ -118,8 +119,8 @@ func TestTranslateEscaping(t *testing.T) {
 	t.Run("context translation function", func(t *testing.T) {
 		set := newTranslateSet(t, nil)
 		ctx := pongo2.Context{"x": "<script>", "_": bracketTranslator}
-		out, err := set.RenderTemplateString(`{% translate "<b>%s</b>", x %}|{% translate x %}`, ctx)
-		if want := "[<b>&lt;script&gt;</b>]|[&lt;script&gt;]"; err != nil || out != want {
+		out, err := set.RenderTemplateString(`{% translate "<b>%s</b>", x %}|{{ _("<b>%s</b>", x) }}|{{ _(x) }}`, ctx)
+		if want := "[<b>&lt;script&gt;</b>]|[<b>&lt;script&gt;</b>]|[&lt;script&gt;]"; err != nil || out != want {
 			t.Errorf("got %q, %v; want %q", out, err, want)
 		}
 	})
@@ -149,13 +150,17 @@ func TestTranslateEscaping(t *testing.T) {
 }
 
 // TestTranslateDisableContextFunctions checks that DisableContextFunctions
-// does not block the builtin translation function.
+// blocks a translation function in the context, but not the builtin one.
 func TestTranslateDisableContextFunctions(t *testing.T) {
 	set := newTranslateSet(t, upperTranslator)
 	set.Options.DisableContextFunctions = true
 	out, err := set.RenderTemplateString(`{{ _("a") }}`, nil)
 	if err != nil || out != "A" {
-		t.Errorf("got %q, %v; want %q", out, err, "A")
+		t.Errorf("builtin: got %q, %v; want %q", out, err, "A")
+	}
+	_, err = set.RenderTemplateString(`{{ _("a") }}`, pongo2.Context{"_": bracketTranslator})
+	if err == nil || !strings.Contains(err.Error(), "function invocation support is disabled") {
+		t.Errorf("context: got %v; want a disabled-function error", err)
 	}
 }
 
