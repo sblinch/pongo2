@@ -117,11 +117,13 @@ func newExecutionContext(tpl *Template, ctx Context) *ExecutionContext {
 	privateCtx["pongo2"] = pongo2MetaContext
 
 	// Assign the django-style translation function to allow _("foo") in templates
-	xlat := fmt.Sprintf
-	if tpl.Options.Translator != nil {
-		xlat = tpl.Options.Translator
+	if _, existingXlat := ctx["_"]; !existingXlat {
+		xlat := fmt.Sprintf
+		if tpl.Options.Translator != nil {
+			xlat = tpl.Options.Translator
+		}
+		ctx["_"] = xlat
 	}
-	ctx["_"] = xlat
 
 	return &ExecutionContext{
 		template: tpl,
