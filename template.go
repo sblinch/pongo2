@@ -2,6 +2,7 @@ package pongo2
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"io"
 	"strings"
@@ -641,11 +642,11 @@ func (tpl *Template) executeNested(ctx *ExecutionContext, context Context, write
 
 // newTemplateWriterAndExecute wraps an io.Writer in a templateWriter and executes.
 // This allows any io.Writer to be used for template output.
-func (tpl *Template) newTemplateWriterAndExecute(context Context, writer io.Writer) error {
+func (tpl *Template) newTemplateWriterAndExecute(context Context, writer io.Writer, render *renderState) error {
 	if tw, ok := writer.(TemplateWriter); ok {
-		return tpl.execute(context, tw)
+		return tpl.executeInRender(context, tw, render)
 	}
-	return tpl.execute(context, &templateWriter{w: writer})
+	return tpl.executeInRender(context, &templateWriter{w: writer}, render)
 }
 
 // ExecuteWriter executes the template with the given context and writes to writer.
@@ -686,7 +687,16 @@ func (tpl *Template) ExecuteWriter(context Context, writer io.Writer) error {
 //
 // For atomic writes (nothing written on error), use ExecuteWriter instead.
 func (tpl *Template) ExecuteWriterUnbuffered(context Context, writer io.Writer) error {
-	return tpl.newTemplateWriterAndExecute(context, writer)
+	return tpl.newTemplateWriterAndExecute(context, writer, nil)
+}
+
+// ExecuteWriterUnbufferedContext is ExecuteWriterUnbuffered with a context.Context.
+// The execution stops with ctx.Err() when ctx is canceled or its deadline passes,
+// for example to limit the run time of an untrusted template. Like ExecuteWriterUnbuffered,
+// it can write partial output before it stops.
+func (tpl *Template) ExecuteWriterUnbufferedContext(ctx context.Context, context Context, writer io.Writer) error {
+	render := &renderState{limits: tpl.set.getLimits(), goCtx: ctx}
+	return tpl.newTemplateWriterAndExecute(context, writer, render)
 }
 
 // ExecuteBytes executes the template and returns the rendered output as a byte slice.

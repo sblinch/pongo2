@@ -1,6 +1,7 @@
 package pongo2
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"maps"
@@ -339,6 +340,17 @@ func (ctx *ExecutionContext) enterNested() bool {
 // leaveNested undoes enterNested once the nested part returns.
 func (ctx *ExecutionContext) leaveNested() {
 	ctx.render.depth--
+}
+
+// Context returns the context.Context of the render. It is the context given to
+// ExecuteWriterUnbufferedContext, or context.Background() for the other Execute
+// methods. Tags that can run for a long time (for example loops) stop when it
+// is done.
+func (ctx *ExecutionContext) Context() context.Context {
+	if goCtx := ctx.render.goCtx; goCtx != nil {
+		return goCtx
+	}
+	return context.Background()
 }
 
 // Error returns an execution error with msg located at token.

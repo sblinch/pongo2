@@ -123,6 +123,12 @@ func (node *tagForNode) Execute(ctx *ExecutionContext, writer TemplateWriter) (f
 
 	obj.IterateOrder(func(idx, count int, key, value *Value) bool {
 		// There's something to iterate over (correct type and at least 1 item)
+
+		// Stop when the render is canceled or its deadline passes
+		if err := forCtx.checkCanceled(); err != nil {
+			forError = err
+			return false
+		}
 		if err := forCtx.countSteps(1); err != nil {
 			forError = err
 			return false

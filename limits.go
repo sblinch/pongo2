@@ -1,6 +1,7 @@
 package pongo2
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"math"
@@ -57,6 +58,9 @@ type renderState struct {
 	nextLoopID   uint64
 	cycleState   map[*tagCycleNode]int
 	lazyIncludes map[lazyIncludeKey]*Template
+
+	// goCtx stops the render when it is done; nil if none was given.
+	goCtx context.Context
 }
 
 // limitError returns the error for an exceeded render limit.
@@ -85,6 +89,17 @@ func (ctx *ExecutionContext) stopError(err error, token *Token) error {
 func stopsRender(err error) bool {
 	var stop *renderStopError
 	return errors.As(err, &stop)
+}
+
+// checkCanceled returns the error of the render's context.Context once it is
+// canceled or its deadline passes.
+func (ctx *ExecutionContext) checkCanceled() error {
+	if goCtx := ctx.render.goCtx; goCtx != nil {
+		if err := goCtx.Err(); err != nil {
+			return ctx.stopError(err, nil)
+		}
+	}
+	return nil
 }
 
 // countSteps counts n nodes or loop iterations against the render's step limit.
