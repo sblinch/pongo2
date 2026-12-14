@@ -24,7 +24,7 @@ func (ts *TemplateSet) DeepResolver(ctx Context) *DeepResolver {
 	}
 	tpl.Options.Update(ts.Options)
 	tpl.Options.DeepResolve = true
-	ec := newExecutionContext(&tpl, ctx)
+	ec := newExecutionContext(&tpl, noCancel, ctx)
 
 	return &DeepResolver{
 		vr:  vr,
@@ -186,7 +186,7 @@ func (vr *variableResolver) resolveInterface(ctx *ExecutionContext, i interface{
 			IgnoreVariableCase:      ctx.IgnoreVariableCase,
 		})
 
-		resolved, err := it.Evaluate(ctx.Public)
+		resolved, err := it.evaluate(ctx.goCtx, ctx.Public)
 		if err != nil {
 			return nil, false, err
 		}
@@ -209,7 +209,7 @@ func (vr *variableResolver) resolveInterface(ctx *ExecutionContext, i interface{
 			DisableNestedFunctions:  ctx.DisableNestedFunctions,
 			IgnoreVariableCase:      ctx.IgnoreVariableCase,
 		})
-		resolved, err := tpl.Evaluate(ctx.Public)
+		resolved, err := tpl.evaluate(ctx.goCtx, ctx.Public)
 		if err != nil {
 			return nil, false, err
 		}

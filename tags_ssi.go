@@ -41,7 +41,7 @@ func (node *tagSSINode) Execute(ctx *ExecutionContext, writer TemplateWriter) er
 		includeCtx.Update(ctx.Public)
 		includeCtx.Update(ctx.Private)
 
-		err := node.template.execute(includeCtx, writer)
+		err := node.template.execute(ctx.goCtx, includeCtx, writer)
 		if err != nil {
 			return err
 		}

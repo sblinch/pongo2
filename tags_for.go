@@ -103,6 +103,12 @@ func (node *tagForNode) Execute(ctx *ExecutionContext, writer TemplateWriter) (f
 	obj.IterateOrder(func(idx, count int, key, value *Value) bool {
 		// There's something to iterate over (correct type and at least 1 item)
 
+		// Stop when the execution is canceled or its deadline passes
+		if err := forCtx.goCtx.Err(); err != nil {
+			forError = ctx.OrigError(err, nil)
+			return false
+		}
+
 		// Update loop infos and public context
 		forCtx.Private[node.key] = key
 		if value != nil && node.value != "" {

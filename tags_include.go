@@ -89,14 +89,14 @@ func (node *tagIncludeNode) Execute(ctx *ExecutionContext, writer TemplateWriter
 			}
 			return err2
 		}
-		err2 = includedTpl.ExecuteWriter(includeCtx, writer)
+		err2 = includedTpl.executeWriter(ctx.goCtx, includeCtx, writer)
 		if err2 != nil {
 			return err2
 		}
 		return nil
 	}
 	// Template is already parsed with static filename
-	err := node.tpl.ExecuteWriter(includeCtx, writer)
+	err := node.tpl.executeWriter(ctx.goCtx, includeCtx, writer)
 	if err != nil {
 		return err
 	}

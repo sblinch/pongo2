@@ -2,6 +2,7 @@ package pongo2
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"io"
 	"strings"
@@ -181,7 +182,7 @@ func newTemplate(set *TemplateSet, name string, isTplString bool, tpl []byte) (*
 //  5. Checks for naming conflicts between context keys and macros
 //
 // Returns the root parent template to execute, the execution context, and any error.
-func (tpl *Template) newContextForExecution(context Context) (*Template, *ExecutionContext, error) {
+func (tpl *Template) newContextForExecution(goCtx context.Context, context Context) (*Template, *ExecutionContext, error) {
 	if tpl.Options.TrimBlocks || tpl.Options.LStripBlocks {
 		// Issue #94 https://github.com/flosch/pongo2/issues/94
 		// If an application configures pongo2 template to trim_blocks,
@@ -261,7 +262,7 @@ func (tpl *Template) newContextForExecution(context Context) (*Template, *Execut
 	}
 
 	// Create operational context
-	ctx := newExecutionContext(parent, newContext)
+	ctx := newExecutionContext(parent, goCtx, newContext)
 
 	return parent, ctx, nil
 }
@@ -273,7 +274,12 @@ type IEvaluate interface {
 type MultiPart []interface{}
 
 func (tpl *Template) Evaluate(context Context) (interface{}, error) {
-	parent, ctx, err := tpl.newContextForExecution(context)
+	return tpl.evaluate(noCancel, context)
+}
+
+// evaluate is Evaluate with the context.Context of the execution.
+func (tpl *Template) evaluate(goCtx context.Context, context Context) (interface{}, error) {
+	parent, ctx, err := tpl.newContextForExecution(goCtx, context)
 	if err != nil {
 		return nil, err
 	}
@@ -354,8 +360,8 @@ func (tpl *Template) Evaluate(context Context) (interface{}, error) {
 // execute is the internal execution method that renders the template to a TemplateWriter.
 // It prepares the execution context and runs the root document node's Execute method.
 // This is the core execution path used by all public Execute* methods.
-func (tpl *Template) execute(context Context, writer TemplateWriter) error {
-	parent, ctx, err := tpl.newContextForExecution(context)
+func (tpl *Template) execute(goCtx context.Context, context Context, writer TemplateWriter) error {
+	parent, ctx, err := tpl.newContextForExecution(goCtx, context)
 	if err != nil {
 		return err
 	}
@@ -370,19 +376,19 @@ func (tpl *Template) execute(context Context, writer TemplateWriter) error {
 
 // newTemplateWriterAndExecute wraps an io.Writer in a templateWriter and executes.
 // This allows any io.Writer to be used for template output.
-func (tpl *Template) newTemplateWriterAndExecute(context Context, writer io.Writer) error {
-	return tpl.execute(context, &templateWriter{w: writer})
+func (tpl *Template) newTemplateWriterAndExecute(goCtx context.Context, context Context, writer io.Writer) error {
+	return tpl.execute(goCtx, context, &templateWriter{w: writer})
 }
 
 // newBufferAndExecute creates a pre-sized buffer and executes the template into it.
 // The buffer is sized to 130% of the template source size, as templates typically
 // expand during rendering (variables, loops, includes, etc.).
 // Returns the filled buffer or an error if execution fails.
-func (tpl *Template) newBufferAndExecute(context Context) (*bytes.Buffer, error) {
+func (tpl *Template) newBufferAndExecute(goCtx context.Context, context Context) (*bytes.Buffer, error) {
 	// Create output buffer. We assume that the rendered template will be 30%
 	// larger
 	buffer := bytes.NewBuffer(make([]byte, 0, int(float64(tpl.size)*1.3)))
-	if err := tpl.execute(context, buffer); err != nil {
+	if err := tpl.execute(goCtx, context, buffer); err != nil {
 		return nil, err
 	}
 	return buffer, nil
@@ -396,7 +402,12 @@ func (tpl *Template) newBufferAndExecute(context Context) (*bytes.Buffer, error)
 // For high-performance scenarios where partial writes on error are acceptable,
 // use ExecuteWriterUnbuffered instead.
 func (tpl *Template) ExecuteWriter(context Context, writer io.Writer) error {
-	buf, err := tpl.newBufferAndExecute(context)
+	return tpl.executeWriter(noCancel, context, writer)
+}
+
+// executeWriter is ExecuteWriter with the context.Context of the execution.
+func (tpl *Template) executeWriter(goCtx context.Context, context Context, writer io.Writer) error {
+	buf, err := tpl.newBufferAndExecute(goCtx, context)
 	if err != nil {
 		return err
 	}
@@ -419,7 +430,15 @@ func (tpl *Template) ExecuteWriter(context Context, writer io.Writer) error {
 //
 // For atomic writes (nothing written on error), use ExecuteWriter instead.
 func (tpl *Template) ExecuteWriterUnbuffered(context Context, writer io.Writer) error {
-	return tpl.newTemplateWriterAndExecute(context, writer)
+	return tpl.newTemplateWriterAndExecute(noCancel, context, writer)
+}
+
+// ExecuteWriterUnbufferedContext is ExecuteWriterUnbuffered with a context.Context.
+// The execution stops with ctx.Err() when ctx is canceled or its deadline passes,
+// for example to limit the run time of an untrusted template. Like ExecuteWriterUnbuffered,
+// it can write partial output before it stops.
+func (tpl *Template) ExecuteWriterUnbufferedContext(ctx context.Context, context Context, writer io.Writer) error {
+	return tpl.newTemplateWriterAndExecute(ctx, context, writer)
 }
 
 // ExecuteBytes executes the template and returns the rendered output as a byte slice.
@@ -427,7 +446,7 @@ func (tpl *Template) ExecuteWriterUnbuffered(context Context, writer io.Writer) 
 // Returns nil and an error if template execution fails.
 func (tpl *Template) ExecuteBytes(context Context) ([]byte, error) {
 	// Execute template
-	buffer, err := tpl.newBufferAndExecute(context)
+	buffer, err := tpl.newBufferAndExecute(noCancel, context)
 	if err != nil {
 		return nil, err
 	}
@@ -440,7 +459,7 @@ func (tpl *Template) ExecuteBytes(context Context) ([]byte, error) {
 // Returns an empty string and an error if template execution fails.
 func (tpl *Template) Execute(context Context) (string, error) {
 	// Execute template
-	buffer, err := tpl.newBufferAndExecute(context)
+	buffer, err := tpl.newBufferAndExecute(noCancel, context)
 	if err != nil {
 		return "", err
 	}
@@ -490,7 +509,7 @@ func (tpl *Template) ExecuteBlocks(context Context, blocks []string) (map[string
 				}
 				// assign the context if we haven't done so
 				if ctx == nil {
-					_, ctx, err = t.newContextForExecution(context)
+					_, ctx, err = t.newContextForExecution(noCancel, context)
 					if err != nil {
 						return nil, err
 					}

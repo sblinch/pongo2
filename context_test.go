@@ -27,7 +27,7 @@ func TestExecutionContextLogf(t *testing.T) {
 		t.Fatalf("Failed to create template: %v", err)
 	}
 
-	ctx := newExecutionContext(tpl, Context{})
+	ctx := newExecutionContext(tpl, noCancel, Context{})
 	ctx.Logf("test message %s", "arg")
 }
 

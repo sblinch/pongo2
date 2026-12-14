@@ -328,7 +328,7 @@ func (vr *variableResolver) resolveTemplate(ctx *ExecutionContext, current refle
 	case reflect.Ptr:
 		if current.IsValid() {
 			if vtpl, ok := reflect.TypeAssert[*Template](current); ok {
-				if evaluated, err := vtpl.Evaluate(ctx.Public); err == nil {
+				if evaluated, err := vtpl.evaluate(ctx.goCtx, ctx.Public); err == nil {
 					return reflect.ValueOf(evaluated), true, nil
 				} else {
 					return reflect.Value{}, false, err
@@ -391,7 +391,7 @@ func (vr *variableResolver) resolveNestedTemplates(ctx *ExecutionContext, curren
 
 	case reflect.Ptr:
 		if vtpl, ok := reflect.TypeAssert[*Template](current); ok {
-			if evaluated, err := vtpl.Evaluate(ctx.Public); err == nil {
+			if evaluated, err := vtpl.evaluate(ctx.goCtx, ctx.Public); err == nil {
 				return reflect.ValueOf(evaluated), true, nil
 			} else {
 				return reflect.Value{}, false, err
@@ -775,7 +775,7 @@ func (vr *variableResolver) executeCall(
 func (vr *variableResolver) Evaluate(ctx *ExecutionContext) (*Value, error) {
 	value, err := vr.resolve(ctx)
 	if err != nil {
-		return AsValue(nil), ctx.Error(err.Error(), vr.locationToken)
+		return AsValue(nil), ctx.OrigError(err, vr.locationToken)
 	}
 	return value, nil
 }

@@ -1,6 +1,7 @@
 package pongo2
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"maps"
@@ -73,6 +74,9 @@ type ExecutionContext struct {
 	// Tracks recursive macro call depth; errors if exceeding maxMacroDepth.
 	macroDepth int
 
+	// Stops the execution when it is canceled or its deadline passes. See Context().
+	goCtx context.Context
+
 	// When true, {{ variable }} output is HTML-escaped. Toggle with {% autoescape %}.
 	// The |safe filter bypasses escaping.
 	Autoescape bool
@@ -106,11 +110,15 @@ type ExecutionContext struct {
 	Shared Context
 }
 
+// noCancel is the context.Context of executions that are not given one. The Template methods
+// cannot call context.Background(), because their "context" parameter hides the package name.
+var noCancel = context.Background()
+
 var pongo2MetaContext = Context{
 	"version": Version,
 }
 
-func newExecutionContext(tpl *Template, ctx Context) *ExecutionContext {
+func newExecutionContext(tpl *Template, goCtx context.Context, ctx Context) *ExecutionContext {
 	privateCtx := make(Context)
 
 	// Make the pongo2-related funcs/vars available to the context
@@ -127,6 +135,7 @@ func newExecutionContext(tpl *Template, ctx Context) *ExecutionContext {
 
 	return &ExecutionContext{
 		template: tpl,
+		goCtx:    goCtx,
 
 		Public:                  ctx,
 		Private:                 privateCtx,
@@ -147,6 +156,7 @@ func newExecutionContext(tpl *Template, ctx Context) *ExecutionContext {
 func NewChildExecutionContext(parent *ExecutionContext) *ExecutionContext {
 	newctx := &ExecutionContext{
 		template: parent.template,
+		goCtx:    parent.goCtx,
 
 		Public:                  parent.Public,
 		Private:                 make(Context),
@@ -163,6 +173,13 @@ func NewChildExecutionContext(parent *ExecutionContext) *ExecutionContext {
 	newctx.Private.Update(parent.Private)
 
 	return newctx
+}
+
+// Context returns the context.Context of the execution. It is the context given to
+// ExecuteWriterUnbufferedContext, or context.Background() for the other Execute methods.
+// Tags that can run for a long time (for example loops) stop when it is done.
+func (ctx *ExecutionContext) Context() context.Context {
+	return ctx.goCtx
 }
 
 func (ctx *ExecutionContext) Error(msg string, token *Token) error {
