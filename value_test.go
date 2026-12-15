@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"reflect"
+	"sort"
 	"testing"
 	"time"
 )
@@ -1284,5 +1285,21 @@ func TestValueElementKeyTypes(t *testing.T) {
 				t.Errorf("Element = %v, want %v", got, tt.want)
 			}
 		})
+	}
+}
+
+// TestValueSwapSort checks that Swap exchanges the elements, so that
+// sort.Sort can sort a Value.
+func TestValueSwapSort(t *testing.T) {
+	ints := []int{3, 1, 2}
+	sort.Sort(AsValue(ints))
+	if want := []int{1, 2, 3}; !reflect.DeepEqual(ints, want) {
+		t.Errorf("sorted ints = %v, want %v", ints, want)
+	}
+	items := []any{"c", "a", "b"}
+	v := AsValue(items)
+	v.Swap(0, 2)
+	if want := []any{"b", "a", "c"}; !reflect.DeepEqual(items, want) {
+		t.Errorf("swapped items = %v, want %v", items, want)
 	}
 }

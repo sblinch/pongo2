@@ -1563,10 +1563,12 @@ func (v *Value) Swap(i, j int) {
 		return
 	}
 
-	vi := v.Index(i)
-	vj := v.Index(j)
-	v.SetIndex(i, vj)
-	v.SetIndex(j, vi)
+	rv := v.getResolvedValue()
+	// rv.Index refers to the element itself, so keep a copy of element i.
+	vi := reflect.New(rv.Type().Elem()).Elem()
+	vi.Set(rv.Index(i))
+	rv.Index(i).Set(rv.Index(j))
+	rv.Index(j).Set(vi)
 }
 
 func (v *Value) CompareCaseFold(other *Value) int {
