@@ -118,6 +118,22 @@ func (tc *testCall) Evaluate(ctx *ExecutionContext) (*Value, error) {
 		}
 		passed = err == nil && vv.isMarkedSafe()
 
+	case "filter":
+		// filter is implemented here because it needs the filters of the template set
+		name, err := tc.term.Evaluate(ctx)
+		if err != nil {
+			return nil, err
+		}
+		args, err := evaluateArgs(ctx, tc.args, tc.namedArgs)
+		if err != nil {
+			return nil, err
+		}
+		if err := ExpectArgs("test", "filter", 0, 0, args); err != nil {
+			return nil, updateErrorToken(err, ctx.template, tc.token)
+		}
+		set := ctx.template.set
+		passed = set.FilterExists(name.String()) && !set.isFilterBanned(name.String())
+
 	case "callable":
 		// callable needs the function itself, which variableResolver.Evaluate calls
 		// even without brackets

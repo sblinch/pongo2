@@ -235,3 +235,23 @@ func TestTestParseErrors(t *testing.T) {
 		}
 	}
 }
+
+// TestFilterTestUsesSet checks that the "filter" test reports the filters of
+// the template set: registered filters exist and banned filters do not.
+func TestFilterTestUsesSet(t *testing.T) {
+	set := NewSet(t.Name(), &DummyLoader{})
+	if err := set.RegisterFilter("custom", func(in, _ *Value) (*Value, error) { return in, nil }); err != nil {
+		t.Fatal(err)
+	}
+	if err := set.BanFilter("upper"); err != nil {
+		t.Fatal(err)
+	}
+	out, err := set.RenderTemplateString(`{{ "custom" is filter }}|{{ "upper" is filter }}|{{ "lower" is filter }}|`+
+		`{{ "upper" is not filter }}|{{ "nofilter" is filter }}`, nil)
+	if want := "True|False|True|True|False"; err != nil || out != want {
+		t.Errorf("got %q, %v; want %q", out, err, want)
+	}
+	if _, err := set.RenderTemplateString(`{{ "lower" is filter(1) }}`, nil); err == nil {
+		t.Error("filter test with an argument: want an error")
+	}
+}
