@@ -5,6 +5,7 @@ import (
 	"math"
 	"reflect"
 	"sort"
+	"strings"
 	"testing"
 	"time"
 )
@@ -1301,5 +1302,24 @@ func TestValueSwapSort(t *testing.T) {
 	v.Swap(0, 2)
 	if want := []any{"b", "a", "c"}; !reflect.DeepEqual(items, want) {
 		t.Errorf("swapped items = %v, want %v", items, want)
+	}
+}
+
+// TestValueMapString checks that Map on a string uses the value that the
+// MapFunc returns, as for slices.
+func TestValueMapString(t *testing.T) {
+	upper := func(_, _ int, key, value *Value) (*Value, *Value, error) {
+		return key, AsValue(strings.ToUpper(string(rune(value.Integer())))), nil
+	}
+	out, err := AsValue("abc").Map(upper)
+	if err != nil || out.Interface() != "ABC" {
+		t.Errorf("string Map = %v, %v; want %q", out.Interface(), err, "ABC")
+	}
+	codes := func(_, _ int, key, value *Value) (*Value, *Value, error) {
+		return key, AsValue(int(value.Integer())), nil
+	}
+	out, err = AsValue("ab").Map(codes)
+	if want := []any{97, 98}; err != nil || !reflect.DeepEqual(out.Interface(), want) {
+		t.Errorf("string Map = %v, %v; want %v", out.Interface(), err, want)
 	}
 }

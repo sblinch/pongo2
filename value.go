@@ -1325,7 +1325,7 @@ func (v *Value) Map(fn MapFunc) (*Value, error) {
 
 	stringAgain:
 		for i, c := range inputString {
-			newC, _, err := fn(i, charCount, nil, &Value{val: reflect.ValueOf(c)})
+			_, newC, err := fn(i, charCount, nil, &Value{val: reflect.ValueOf(c)})
 			if err != nil {
 				return nil, err
 			}
