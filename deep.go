@@ -72,12 +72,20 @@ func (dr *DeepResolver) Resolve(i interface{}) (*Value, error) {
 	return AsValue(r), nil
 }
 
-func (vr *variableResolver) resolveDeep(ctx *ExecutionContext, current reflect.Value) (reflect.Value, bool, error) {
-	resolved, modified, err := vr.resolveInterface(ctx, current.Interface(), nil)
-	if err != nil {
-		return reflect.Value{}, false, err
+// resolveDeep resolves the value of a variable part deeply. A template string
+// or *Template escapes its own variables by the autoescape state of ctx, so its
+// string output is marked safe when ctx escapes output.
+func (vr *variableResolver) resolveDeep(ctx *ExecutionContext, current reflect.Value) (resolved reflect.Value, safe, modified bool, err error) {
+	r, modified, err := vr.resolveInterface(ctx, current.Interface(), nil)
+	if err != nil || !modified {
+		return reflect.Value{}, false, false, err
 	}
-	return reflect.ValueOf(resolved), modified, nil
+	resolved = reflect.ValueOf(r)
+	switch current.Interface().(type) {
+	case string, *Template:
+		safe = resolved.Kind() == reflect.String && ctx.escapesOutput()
+	}
+	return resolved, safe, true, nil
 }
 
 // containerID identifies a map, slice or array that holds the value being
@@ -169,8 +177,13 @@ func (vr *variableResolver) resolveInterface(ctx *ExecutionContext, i interface{
 		for _, v := range resolved {
 			s, ok := v.(string)
 			if !ok {
-				// String parts were counted as output when they were evaluated.
-				s = AsValue(v).String()
+				// String parts were escaped and counted as output when they were
+				// evaluated; other parts are escaped here like a written value.
+				escaped, err := autoescapeValue(ctx, AsValue(v))
+				if err != nil {
+					return nil, false, err
+				}
+				s = escaped.String()
 				if err := ctx.countOutput(len(s)); err != nil {
 					return nil, false, err
 				}

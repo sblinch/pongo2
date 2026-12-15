@@ -414,10 +414,10 @@ func (vr *variableResolver) resolveVal(ctx *ExecutionContext) (Value, error) {
 		}
 
 		if ctx.DeepResolve {
-			if updated, modified, err := vr.resolveDeep(ctx, current); err != nil {
+			if updated, safe, modified, err := vr.resolveDeep(ctx, current); err != nil {
 				return Value{}, err
 			} else if modified {
-				current = updated
+				current, isSafe = updated, safe
 			}
 		}
 	}

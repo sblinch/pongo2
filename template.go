@@ -393,9 +393,10 @@ func (tpl *Template) Evaluate(context Context) (interface{}, error) {
 
 // evaluateNested evaluates the template like Evaluate as part of the render of
 // outer, sharing its depth and limits. It uses the execution settings of outer
-// (DeepResolve, function call options, autoescape filter).
+// (DeepResolve, function call options, autoescape filter) and its autoescape
+// state.
 func (tpl *Template) evaluateNested(outer *ExecutionContext, context Context) (interface{}, error) {
-	parent, ctx, err := tpl.newRootExecutionContext(context, outer.render, tpl.set.getAutoescape())
+	parent, ctx, err := tpl.newRootExecutionContext(context, outer.render, outer.Autoescape)
 	if err != nil {
 		return nil, err
 	}

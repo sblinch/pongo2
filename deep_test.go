@@ -292,3 +292,58 @@ func TestDeepResolveContainers(t *testing.T) {
 		}
 	})
 }
+
+// markupStringer is a fmt.Stringer that is not a string.
+type markupStringer struct{ s string }
+
+func (m markupStringer) String() string { return m.s }
+
+// TestDeepResolveEscapesOnce checks that a deeply resolved template escapes
+// its own variables by the outer autoescape state and that its output is not
+// escaped again.
+func TestDeepResolveEscapesOnce(t *testing.T) {
+	set := pongo2.NewSet(t.Name(), &pongo2.DummyLoader{})
+	set.Options.DeepResolve = true
+	sub, err := set.FromString("<i>{{ b }}</i>")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := pongo2.Context{
+		"a":      "{{ b }}",
+		"b":      "<x>",
+		"markup": "<b>{{ name }}</b>",
+		"name":   "<script>",
+		"parts":  "{{ str }}{{ b }}",
+		"str":    markupStringer{"<y>"},
+		"sub":    sub,
+	}
+	tests := []struct {
+		tpl, want string
+	}{
+		{`{{ a }}`, "&lt;x&gt;"},
+		{`{{ b }}`, "&lt;x&gt;"},
+		{`{{ sub }}`, "<i>&lt;x&gt;</i>"},
+		{`{{ markup }}`, "<b>&lt;script&gt;</b>"},
+		{`{{ markup|safe }}`, "<b>&lt;script&gt;</b>"},
+		{`{{ parts }}`, "&lt;y&gt;&lt;x&gt;"},
+		{`{% autoescape off %}{{ a }}{% endautoescape %}`, "<x>"},
+		{`{% autoescape off %}{{ sub }}{% endautoescape %}`, "<i><x></i>"},
+		{`{% autoescape off %}{{ markup }}{% endautoescape %}`, "<b><script></b>"},
+	}
+	for _, tt := range tests {
+		tpl, err := set.FromString(tt.tpl)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := tpl.Execute(ctx); err != nil || got != tt.want {
+			t.Errorf("%s: Execute = %q, %v; want %q", tt.tpl, got, err, tt.want)
+		}
+		if got, err := tpl.Evaluate(ctx); err != nil || got != tt.want {
+			t.Errorf("%s: Evaluate = %q, %v; want %q", tt.tpl, got, err, tt.want)
+		}
+	}
+	// A DeepResolver has no template that writes the value, so it escapes.
+	if got, err := set.DeepResolver(ctx).Evaluate("a"); err != nil || got.String() != "&lt;x&gt;" {
+		t.Errorf("DeepResolver.Evaluate = %v, %v; want %q", got, err, "&lt;x&gt;")
+	}
+}
