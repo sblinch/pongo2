@@ -1222,3 +1222,67 @@ func TestValueTypeAssert(t *testing.T) {
 		t.Errorf("Time() allocates %v times, want 0", allocs)
 	}
 }
+
+// TestValueShallowCopyUnexportedFields checks that a struct with unexported
+// fields is copied whole.
+func TestValueShallowCopyUnexportedFields(t *testing.T) {
+	type withHidden struct {
+		Name   string
+		hidden int
+	}
+	in := withHidden{Name: "a", hidden: 7}
+	got, ok := AsValue(in).ShallowCopy().Interface().(withHidden)
+	if !ok || got != in {
+		t.Errorf("ShallowCopy = %#v, want %#v", got, in)
+	}
+	gotPtr, ok := AsValue(&in).ShallowCopy().Interface().(*withHidden)
+	if !ok || *gotPtr != in || gotPtr == &in {
+		t.Errorf("ShallowCopy of a pointer = %#v, want a new pointer to %#v", gotPtr, in)
+	}
+}
+
+// TestValueCompareContainers checks that slices and maps compare by length,
+// with opposite results when the operands are swapped.
+func TestValueCompareContainers(t *testing.T) {
+	tests := []struct {
+		name string
+		a, b any
+		want int
+	}{
+		{"longer slice", []int{1, 2}, []int{1}, 1},
+		{"equal slices", []int{1}, []int{2}, 0},
+		{"shorter map", map[string]int{"a": 1}, map[string]int{"a": 1, "b": 2}, -1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := AsValue(tt.a).Compare(AsValue(tt.b)); got != tt.want {
+				t.Errorf("Compare(a, b) = %d, want %d", got, tt.want)
+			}
+			if got := AsValue(tt.b).Compare(AsValue(tt.a)); got != -tt.want {
+				t.Errorf("Compare(b, a) = %d, want %d", got, -tt.want)
+			}
+		})
+	}
+}
+
+// TestValueElementKeyTypes checks Element with map key types other than string.
+func TestValueElementKeyTypes(t *testing.T) {
+	type key string
+	tests := []struct {
+		name string
+		m    any
+		want any // nil: no element
+	}{
+		{"string key", map[string]int{"a": 1}, 1},
+		{"named string key", map[key]int{"a": 2}, 2},
+		{"interface key", map[any]int{"a": 3}, 3},
+		{"int key", map[int]int{1: 4}, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := AsValue(tt.m).Element("a").Interface(); got != tt.want {
+				t.Errorf("Element = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}

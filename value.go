@@ -967,8 +967,14 @@ func (v *Value) Element(name string) *Value {
 	}
 	switch rv.Kind() {
 	case reflect.Map:
-		v := rv.MapIndex(reflect.ValueOf(name))
-		return &Value{val: v}
+		key := reflect.ValueOf(name)
+		keyType := rv.Type().Key()
+		if keyType.Kind() == reflect.String {
+			key = key.Convert(keyType)
+		} else if !key.Type().AssignableTo(keyType) {
+			return &Value{}
+		}
+		return &Value{val: rv.MapIndex(key)}
 	}
 	return &Value{}
 }
@@ -1378,14 +1384,9 @@ func (v *Value) ShallowCopy() *Value {
 
 	} else if rv.Kind() == reflect.Struct {
 		r = reflect.New(rv.Type())
-		rmap := r
-		if rmap.Kind() == reflect.Ptr {
-			rmap = rmap.Elem()
-		}
-		for i := 0; i < rv.NumField(); i++ {
-			fv := rv.Field(i)
-			rmap.Field(i).Set(fv)
-		}
+		rmap := r.Elem()
+		// Set copies the whole struct, also its unexported fields.
+		rmap.Set(rv)
 
 		if !wasPtr {
 			r = rmap
@@ -1577,10 +1578,10 @@ func (v *Value) Compare(other *Value) int {
 }
 
 func (v *Value) compare(other *Value, caseSensitive bool) int {
-	if !v.val.IsValid() || !v.val.Type().Comparable() {
+	if !v.val.IsValid() {
 		return -1
 	}
-	if !other.val.IsValid() || !other.val.Type().Comparable() {
+	if !other.val.IsValid() {
 		return 1
 	}
 
@@ -1636,6 +1637,12 @@ func (v *Value) compare(other *Value, caseSensitive bool) int {
 			return 0
 		}
 	default:
+		if !v.val.Type().Comparable() {
+			return -1
+		}
+		if !other.val.Type().Comparable() {
+			return 1
+		}
 		if v.IsNil() && !other.IsNil() {
 			return -1
 		} else if other.IsNil() && !v.IsNil() {
