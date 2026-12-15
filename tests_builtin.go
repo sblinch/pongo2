@@ -56,14 +56,13 @@ func testUndefined(in *Value, args *Args) (bool, error) {
 	return in.IsNil(), nil
 }
 
+// testEscaped reports whether in is marked safe. In a template, testCall.Evaluate
+// applies the same rule to the evaluated term.
 func testEscaped(in *Value, args *Args) (bool, error) {
-	if err := ExpectArgs("test", "safe", 0, 0, args); err != nil {
+	if err := ExpectArgs("test", "escaped", 0, 0, args); err != nil {
 		return false, err
 	}
-
-	// TODO(sblinch): this isn't accurate; *Value.safe doesn't get updated when a Value is escaped, it just specifies
-	// whether it was originally determined to be safe from needing escaping
-	return in.IsNil(), nil
+	return in.isMarkedSafe(), nil
 }
 
 func testUpper(in *Value, args *Args) (bool, error) {

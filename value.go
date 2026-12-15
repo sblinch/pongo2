@@ -250,6 +250,7 @@ func (v *Value) IsInteger() bool {
 		kind == reflect.Uint64
 }
 
+// Is64BitInteger checks whether the underlying value is an int64 or a uint64.
 func (v *Value) Is64BitInteger() bool {
 	kind := v.getResolvedValue().Kind()
 	return kind == reflect.Int64 || kind == reflect.Uint64
@@ -273,6 +274,8 @@ func (v *Value) IsNil() bool {
 	return !v.getResolvedValue().IsValid()
 }
 
+// IsScalar checks whether the underlying value is a string, a number, a bool
+// or a Template.
 func (v *Value) IsScalar() bool {
 	kind := v.getResolvedValue().Kind()
 	switch kind {
@@ -288,11 +291,15 @@ func (v *Value) IsScalar() bool {
 	return false
 }
 
+// IsTemplate checks whether the underlying value is a Template.
 func (v *Value) IsTemplate() bool {
 	rv := v.getResolvedValue()
 	return rv.IsValid() && rv.Type() == typeOfTemplate
 }
 
+// EvaluateTemplate evaluates the underlying *Template with ctx (see
+// Template.Evaluate). If the underlying value is not a template, it returns a
+// nil value.
 func (v *Value) EvaluateTemplate(ctx Context) (*Value, error) {
 	val := v.val
 	for val.IsValid() {
@@ -986,6 +993,8 @@ func (v *Value) Element(name string) *Value {
 	return &Value{}
 }
 
+// SetElement sets the key name of a map[string]T to value. If the underlying
+// value is not a map, it does nothing.
 func (v *Value) SetElement(name string, value *Value) {
 	rv := v.getResolvedValue()
 	switch rv.Kind() {
@@ -1364,7 +1373,6 @@ func (v *Value) Map(fn MapFunc) (*Value, error) {
 			return AsValue(r), nil
 		}
 	default:
-		//		return nil, &Error{OrigError: fmt.Errorf("cannot apply map function to value of type %s", v.getResolvedValue().Kind().String())}
 		return AsValue(nil), nil
 	}
 }
@@ -1578,10 +1586,14 @@ func (v *Value) Swap(i, j int) {
 	rv.Index(j).Set(vi)
 }
 
+// CompareCaseFold is like Compare, but compares strings without regard to case.
 func (v *Value) CompareCaseFold(other *Value) int {
 	return v.compare(other, false)
 }
 
+// Compare returns -1, 0 or 1 when v is less than, equal to or greater than
+// other. Numbers, times and bools compare by value, slices and maps by length,
+// and other values by their string. A nil value is less than any other.
 func (v *Value) Compare(other *Value) int {
 	return v.compare(other, true)
 }

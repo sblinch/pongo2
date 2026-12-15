@@ -228,18 +228,6 @@ func tagTranslateParser(doc *Parser, start *Token, arguments *Parser) (INodeTag,
 		node.as = asNameToken.Val
 	}
 
-	//
-	// // Parse variable name
-	// typeToken := arguments.MatchType(TokenIdentifier)
-	// if typeToken == nil {
-	// 	return nil, arguments.Error("Expected an identifier.", nil)
-	// }
-	// node.name = typeToken.Val
-	//
-	// if arguments.Match(TokenSymbol, "=") == nil {
-	// 	return nil, arguments.Error("Expected '='.", nil)
-	// }
-
 	// Remaining arguments
 	if arguments.Remaining() > 0 {
 		return nil, arguments.Error("Malformed 'translate'-tag arguments.", nil)

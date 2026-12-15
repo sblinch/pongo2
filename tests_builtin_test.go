@@ -273,3 +273,17 @@ func TestOddNegative(t *testing.T) {
 		t.Errorf("got %q, %v; want %q", out, err, want)
 	}
 }
+
+// TestPerformTestEscaped checks that the "escaped" test reports whether the
+// value is marked safe and takes no arguments.
+func TestPerformTestEscaped(t *testing.T) {
+	if ok, err := PerformTest("escaped", AsSafeValue("<b>"), nil); err != nil || !ok {
+		t.Errorf("PerformTest(escaped, safe value) = %v, %v; want true, nil", ok, err)
+	}
+	if ok, err := PerformTest("escaped", AsValue("<b>"), nil); err != nil || ok {
+		t.Errorf("PerformTest(escaped, plain value) = %v, %v; want false, nil", ok, err)
+	}
+	if _, err := PerformTest("escaped", AsValue("<b>"), NewArgs(nil, nil, AsValue(1))); err == nil {
+		t.Error("PerformTest(escaped) with an argument gave no error")
+	}
+}

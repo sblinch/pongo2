@@ -19,6 +19,8 @@ type DeepResolver struct {
 	opts executionOptions
 }
 
+// DeepResolver returns a DeepResolver with the context ctx and a copy of the
+// options of the set.
 func (ts *TemplateSet) DeepResolver(ctx Context) *DeepResolver {
 	if ctx == nil {
 		ctx = Context{}
@@ -41,6 +43,7 @@ func (ts *TemplateSet) DeepResolver(ctx Context) *DeepResolver {
 	}
 }
 
+// UpdateContext adds the entries of ctx to the context of the resolver.
 func (dr *DeepResolver) UpdateContext(ctx Context) {
 	dr.public.Update(ctx)
 }
@@ -53,10 +56,13 @@ func (dr *DeepResolver) UpdateOptions(other *Options) {
 	dr.opts.DeepResolve = true
 }
 
+// Evaluate resolves the expression s, as the variable tag {{ s }}, deeply.
 func (dr *DeepResolver) Evaluate(s string) (*Value, error) {
 	return dr.Resolve("{{ " + s + " }}")
 }
 
+// Resolve resolves i deeply: strings with template tags and *Template values
+// are evaluated, also in maps and slices. If nothing changes, it returns i.
 func (dr *DeepResolver) Resolve(i interface{}) (*Value, error) {
 	ctx := acquireRootExecutionContext(dr.tpl, dr.public, nil)
 	defer releaseRootExecutionContext(ctx)

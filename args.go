@@ -36,6 +36,8 @@ func (a *Args) First() *Value {
 	return a.Value(0)
 }
 
+// TemplateSet returns the template set of the template that passed the
+// arguments, or nil.
 func (a *Args) TemplateSet() *TemplateSet {
 	return a.set
 }
@@ -47,6 +49,7 @@ func (a *Args) Get(i int, name string) *Value {
 	return v
 }
 
+// GetDefault is like Get, but returns dfl as a Value if the argument does not exist.
 func (a *Args) GetDefault(i int, name string, dfl interface{}) *Value {
 	v, exists := a.GetExists(i, name)
 	if !exists {
@@ -92,6 +95,7 @@ func (a *Args) Values() []*Value {
 	return a.args
 }
 
+// Named returns the named argument with the given name, or an empty Value if it was not passed.
 func (a *Args) Named(name string) *Value {
 	if len(a.kwArgs) > 0 {
 		if v, exists := a.kwArgs[name]; exists {
@@ -102,6 +106,7 @@ func (a *Args) Named(name string) *Value {
 	return emptyValue
 }
 
+// HasNamed checks whether the named argument with the given name was passed.
 func (a *Args) HasNamed(name string) bool {
 	if len(a.kwArgs) > 0 {
 		_, exists := a.kwArgs[name]
@@ -111,6 +116,8 @@ func (a *Args) HasNamed(name string) bool {
 	return false
 }
 
+// NamedExists returns the named argument with the given name and true, or an empty Value and false if it was not
+// passed.
 func (a *Args) NamedExists(name string) (*Value, bool) {
 	if len(a.kwArgs) > 0 {
 		if v, exists := a.kwArgs[name]; exists {
@@ -156,6 +163,7 @@ func evaluateArgs(ctx *ExecutionContext, positional []IEvaluator, named []namedC
 	return args, nil
 }
 
+// ErrArgCount is wrapped by the error of ExpectArgs and ExpectNamedArgs for a wrong number of arguments.
 var ErrArgCount = errors.New("invalid parameter count")
 
 // ExpectArgs asserts that the number of positional arguments is between min and max inclusive, otherwise it returns an
@@ -179,6 +187,7 @@ func ExpectArgs(typ, name string, min, max int, args *Args) error {
 	return nil
 }
 
+// ErrArgName is wrapped by the error of ExpectNamedArgs for an unknown argument name.
 var ErrArgName = errors.New("invalid parameter name")
 
 // ExpectNamedArgs works similarly to ExpectArgs, but instead of specifying min/max, the required and optional arguments

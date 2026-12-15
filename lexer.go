@@ -722,8 +722,7 @@ func (l *lexer) stateString() lexerStateFn {
 			case EOF:
 				return l.errorf("Unexpected EOF, string not closed.")
 			default:
-				// output unmodified
-				// return l.errorf("Unknown escape sequence: \\%c", l.peek())
+				// Unknown escape sequences are kept unchanged.
 			}
 		case EOF:
 			return l.errorf("Unexpected EOF, string not closed.")

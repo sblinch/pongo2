@@ -370,6 +370,8 @@ func (tpl *Template) newContextForExecution(context Context, render *renderState
 	return parent, ctx, nil
 }
 
+// IEvaluate is implemented by the nodes that have a value, such as a variable
+// tag. Template.Evaluate uses this value instead of the output of the node.
 type IEvaluate interface {
 	Evaluate(ctx *ExecutionContext) (*Value, error)
 }
