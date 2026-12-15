@@ -1323,3 +1323,17 @@ func TestValueMapString(t *testing.T) {
 		t.Errorf("string Map = %v, %v; want %v", out.Interface(), err, want)
 	}
 }
+
+// TestValuePrefixedIntegerStrings checks the conversion of strings with a
+// base prefix to integers.
+func TestValuePrefixedIntegerStrings(t *testing.T) {
+	tests := map[string]int{"012": 10, "0o12": 10, "0x1f": 31, "0b101": 5, "07": 7, "00": 0}
+	for in, want := range tests {
+		if got := AsValue(in).Integer(); got != want {
+			t.Errorf("AsValue(%q).Integer() = %d, want %d", in, got, want)
+		}
+		if got := AsValue(in).Int64(); got != int64(want) {
+			t.Errorf("AsValue(%q).Int64() = %d, want %d", in, got, want)
+		}
+	}
+}

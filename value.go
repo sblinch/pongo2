@@ -450,17 +450,22 @@ func parsePrefixedInteger(s string) (int64, bool) {
 		return 0, false
 	}
 	var base int
+	digits := s[2:]
 	switch s[1] {
 	case 'x':
 		base = 16
 	case 'b':
 		base = 2
-	case 'o', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9':
+	case 'o':
 		base = 8
+	case '0', '1', '2', '3', '4', '5', '6', '7', '8', '9':
+		// Only the leading 0 is the prefix.
+		base = 8
+		digits = s[1:]
 	default:
 		return 0, false
 	}
-	i, _ := strconv.ParseInt(s[2:], base, 64)
+	i, _ := strconv.ParseInt(digits, base, 64)
 	return i, true
 }
 
