@@ -1,6 +1,7 @@
 package pongo2
 
 import (
+	"errors"
 	"fmt"
 	"go/token"
 	"math"
@@ -294,19 +295,20 @@ func (v *Value) IsTemplate() bool {
 
 func (v *Value) EvaluateTemplate(ctx Context) (*Value, error) {
 	val := v.val
-	var (
-		prev reflect.Value
-	)
 	for val.IsValid() {
 		switch val.Kind() {
 		case reflect.Interface, reflect.Ptr:
-			prev = val
 			val = val.Elem()
 		case reflect.Struct:
-			tpl, isTemplate := reflect.TypeAssert[*Template](prev)
-			if !isTemplate {
+			if val.Type() != typeOfTemplate {
 				return AsValue(nil), nil
 			}
+			if !val.CanAddr() {
+				// A copy of a Template shares its tokens but not its whitespace
+				// state, so evaluating it could trim the tokens again.
+				return nil, errors.New("a template held by value cannot be evaluated, use *Template")
+			}
+			tpl, _ := reflect.TypeAssert[*Template](val.Addr())
 			evaluated, err := tpl.Evaluate(ctx)
 			if err != nil {
 				return nil, err

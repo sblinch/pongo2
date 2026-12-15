@@ -130,3 +130,21 @@ func TestValueEvaluateTemplate(t *testing.T) {
 		t.Errorf("non-template: got %#v, %v; want nil value", got.Interface(), err)
 	}
 }
+
+// TestValueEvaluateTemplateByValue checks EvaluateTemplate on a Template held
+// by value, not by pointer, and on a struct of another type.
+func TestValueEvaluateTemplateByValue(t *testing.T) {
+	tpl, err := pongo2.FromString(`{{ n }}`)
+	if err != nil {
+		t.Fatalf("FromString: %v", err)
+	}
+	// reflect copies the Template, as a context value of type Template does.
+	byValue := reflect.ValueOf(tpl).Elem().Interface()
+	if got, err := pongo2.AsValue(byValue).EvaluateTemplate(pongo2.Context{"n": 7}); err == nil {
+		t.Errorf("Template value: got %#v; want an error", got.Interface())
+	}
+	got, err := pongo2.AsValue(struct{ N int }{1}).EvaluateTemplate(nil)
+	if err != nil || !got.IsNil() {
+		t.Errorf("other struct: got %#v, %v; want nil value", got.Interface(), err)
+	}
+}
