@@ -192,9 +192,21 @@ func TestOptionsDisableFunctions(t *testing.T) {
 		set := pongo2.NewSet(t.Name(), &pongo2.DummyLoader{})
 		set.Options.DisableContextFunctions = true
 		dr := set.DeepResolver(ctx)
-		dr.UpdateOptions(&pongo2.Options{AutoescapeFilter: "escape"})
 		if _, err := dr.Evaluate("f()"); err == nil || !strings.Contains(err.Error(), "function invocation support is disabled") {
 			t.Errorf("Evaluate = %v, want a disabled-function error", err)
+		}
+	})
+
+	t.Run("DeepResolver applies all updated options", func(t *testing.T) {
+		set := pongo2.NewSet(t.Name(), &pongo2.DummyLoader{})
+		dr := set.DeepResolver(ctx)
+		dr.UpdateOptions(&pongo2.Options{DisableContextFunctions: true, AutoescapeFilter: "escape"})
+		if _, err := dr.Evaluate("f()"); err == nil || !strings.Contains(err.Error(), "function invocation support is disabled") {
+			t.Errorf("Evaluate = %v, want a disabled-function error", err)
+		}
+		dr.UpdateOptions(&pongo2.Options{AutoescapeFilter: "escape"})
+		if got, err := dr.Evaluate("x"); err != nil || got.String() != "f" {
+			t.Errorf("Evaluate = %v, %v; want %q (DeepResolve stays on)", got, err, "f")
 		}
 	})
 }

@@ -15,8 +15,7 @@ type DeepResolver struct {
 	vr     *variableResolver
 	tpl    *Template
 	public Context
-	// opts are the execution settings of the set's Options when the
-	// resolver was made, with DeepResolve set.
+	// opts are the execution settings of tpl.Options, with DeepResolve set.
 	opts executionOptions
 }
 
@@ -46,11 +45,12 @@ func (dr *DeepResolver) UpdateContext(ctx Context) {
 	dr.public.Update(ctx)
 }
 
-// UpdateOptions updates the options of the resolver from other. Of the
-// execution settings, only the autoescape filter changes.
+// UpdateOptions updates the options of the resolver from other, like
+// Options.Update. DeepResolve stays set.
 func (dr *DeepResolver) UpdateOptions(other *Options) {
 	dr.tpl.Options.Update(other)
-	dr.opts.autoescapeFilter = dr.tpl.Options.AutoescapeFilter
+	dr.opts = newExecutionOptions(dr.tpl.Options)
+	dr.opts.DeepResolve = true
 }
 
 func (dr *DeepResolver) Evaluate(s string) (*Value, error) {
