@@ -255,3 +255,21 @@ func TestFilterTestUsesSet(t *testing.T) {
 		t.Error("filter test with an argument: want an error")
 	}
 }
+
+// TestPerformTestNilArgs checks that nil args means no arguments.
+func TestPerformTestNilArgs(t *testing.T) {
+	if !MustPerformTest("odd", AsValue(3), nil) {
+		t.Error("MustPerformTest(odd, 3, nil) = false, want true")
+	}
+	if ok, err := PerformTest("even", AsValue(3), nil); err != nil || ok {
+		t.Errorf("PerformTest(even, 3, nil) = %v, %v; want false, nil", ok, err)
+	}
+}
+
+// TestOddNegative checks the "odd" and "even" tests with negative numbers.
+func TestOddNegative(t *testing.T) {
+	out, err := RenderTemplateString(`{{ -3 is odd }}|{{ -4 is odd }}|{{ -3 is even }}|{{ n is odd }}`, Context{"n": -7})
+	if want := "True|False|False|True"; err != nil || out != want {
+		t.Errorf("got %q, %v; want %q", out, err, want)
+	}
+}

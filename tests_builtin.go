@@ -122,7 +122,7 @@ func testOdd(in *Value, args *Args) (bool, error) {
 		return false, err
 	}
 
-	return in.Integer()%2 == 1, nil
+	return in.Integer()%2 != 0, nil
 }
 
 func testNumber(in *Value, args *Args) (bool, error) {

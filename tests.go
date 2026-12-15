@@ -52,7 +52,7 @@ func MustPerformTest(name string, value *Value, args *Args) bool {
 }
 
 // PerformTest performs a test on a given value using the given parameters.
-// Returns a bool or an error.
+// Returns a bool or an error. Nil args means no arguments.
 func PerformTest(name string, value *Value, args *Args) (bool, error) {
 	fn, existing := tests[name]
 	if !existing {
@@ -60,6 +60,9 @@ func PerformTest(name string, value *Value, args *Args) (bool, error) {
 			Sender:    "performtest",
 			OrigError: fmt.Errorf("test with name '%s' not found", name),
 		}
+	}
+	if args == nil {
+		args = emptyArgs
 	}
 
 	return fn(value, args)
